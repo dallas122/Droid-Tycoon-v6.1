@@ -5,7 +5,7 @@ import { TYPES, VARIANT_LABELS, findDroidDef, findByName, findRecipe, nextRarity
 import {
   assignJob, buyOffer, buyUpgrade, buyTapLevel, buyFusionSlots, buyShardPack, buyCritLevel, buyCritMultLevel,
   claimDaily, clearOfflineNotice, completeTutorial, fuseDroids, reforge, reforgeRequirements,
-  sellDroid, scrapStorage, startBuild, superRebirth, tapAction, startMiniGame,
+  sellDroid, scrapStorage, startBuild, superRebirth, tapAction, startMiniGame, rotateShop,
 } from "@/game/sim";
 import { bootGame, commit, getGame, hardReset, startLoop, subscribe } from "@/game/store";
 import type { GameState, TypeId } from "@/game/types";
@@ -46,8 +46,8 @@ function VariantTag({ v }: { v: number }) {
 
 function Card({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <div className="rounded-sm bg-panel p-4">
-      <h2 className="mb-3 text-sm uppercase tracking-wider text-mute">{title}</h2>
+    <div className="rounded-xl border border-line/70 bg-panel/90 p-4 shadow-lg">
+      <h2 className="mb-3 text-base font-semibold text-brass">{title}</h2>
       <div className="flex flex-col gap-3">{children}</div>
     </div>
   );
@@ -57,8 +57,15 @@ export function GameApp() {
   const game = useSyncExternalStore(subscribe, getGame);
   const [tab, setTab] = useState<"yard" | "shop" | "shards" | "fuse" | "index">("yard");
   const [tutorialStep, setTutorialStep] = useState(0);
-  const rebirthOnBelt = game?.shop.offers.filter((o) => game.rebirthNeed.includes(o.name ?? "")).map((o) => o.name) ?? [];
-  const rebirthBanner = rebirthOnBelt.length ? `Rebirth droid in shop: ${[...new Set(rebirthOnBelt)].join(", ")}` : null;
+  const [toast, setToast] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!game?.rebirthPing) return;
+    const label = game.rebirthPing.split("|")[0];
+    setToast(`Rebirth droid just hit the shop: ${label}`);
+    const t = setTimeout(() => setToast(null), 5000);
+    return () => clearTimeout(t);
+  }, [game?.rebirthPing]);
 
   if (!game) return <div className="flex h-dvh items-center justify-center bg-ink text-paper">Loading...</div>;
 
@@ -84,7 +91,8 @@ export function GameApp() {
         </div>
       ))}
       <style>{`
-        @keyframes floatUp { 0% { opacity: 1; transform: translateX(-50%) translateY(0); } 100% { opacity: 0; transform: translateX(-50%) translateY(-40px); } }
+        @keyframes floatUp { 0% { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); } 100% { opacity: 0; transform: translateX(-50%) translateY(-48px) scale(1.15); } }
+        @keyframes tapGlow { 0%, 100% { box-shadow: 0 0 0 0 #ffc85755; } 50% { box-shadow: 0 0 22px 4px #7ee0ff66; } }
         @keyframes miniBounce { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
         @keyframes miniPulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.65; } }
         @keyframes conveyor { 0% { transform: translateY(0); } 100% { transform: translateY(-50%); } }
@@ -94,12 +102,12 @@ export function GameApp() {
           Event active: {game.event.kind} ×{game.event.multiplier.toFixed(1)} · {Math.ceil(game.event.left)}s left
         </div>
       )}
-      {rebirthBanner && (
-        <div className="sticky z-40 mx-4 rounded-sm bg-brass px-4 py-2 text-center text-sm text-ink mt-2">
-          {rebirthBanner}
+      {toast && (
+        <div className="fixed left-4 right-4 top-16 z-50 rounded-sm bg-brass px-4 py-3 text-center text-sm font-medium text-ink shadow-lg">
+          {toast}
         </div>
       )}
-      <main className="flex-1 overflow-y-auto p-4 pb-44">
+      <main className={`flex-1 p-4 pb-44 ${tab === "shop" ? "overflow-hidden" : "overflow-y-auto"}`}>
         <div style={{ display: tab === "yard" ? "block" : "none" }}><Yard game={game} /></div>
         <div style={{ display: tab === "shop" ? "block" : "none" }}><Shop game={game} /></div>
         <div style={{ display: tab === "shards" ? "block" : "none" }}><ShardShop game={game} /></div>
@@ -108,19 +116,22 @@ export function GameApp() {
       </main>
       <button
         type="button"
-        onClick={() => commit(tapAction(getGame()))}
-        className="fixed left-4 right-4 z-30 rounded-full bg-steel py-5 text-lg font-medium text-ink shadow-lg active:scale-95"
-        style={{ bottom: "calc(5.5rem + env(safe-area-inset-bottom))" }}
+        onClick={() => {
+          if (navigator.vibrate) navigator.vibrate(18);
+          commit(tapAction(getGame()));
+        }}
+        className="fixed left-4 right-4 z-30 rounded-full bg-gradient-to-r from-brass to-steel py-5 text-lg font-bold text-ink shadow-lg active:scale-95 active:shadow-[0_0_24px_#7ee0ff]"
+        style={{ bottom: "calc(5.5rem + env(safe-area-inset-bottom))", animation: "tapGlow 2.4s ease-in-out infinite" }}
       >
         TAP
       </button>
-      <nav className="fixed bottom-0 left-0 right-0 flex border-t border-line bg-panel" style={{ paddingBottom: "env(safe-area-inset-bottom)" }}>
+      <nav className="fixed bottom-0 left-0 right-0 flex gap-1 border-t border-line bg-panel/95 px-2 pt-2 backdrop-blur" style={{ paddingBottom: "calc(0.4rem + env(safe-area-inset-bottom))" }}>
         {(["yard", "shop", "shards", "fuse", "index"] as const).map((t) => (
           <button
             key={t}
             type="button"
             onClick={() => setTab(t)}
-            className={`flex-1 py-4 text-xs capitalize ${tab === t ? "text-steel" : "text-mute"}`}
+            className={`flex-1 rounded-full py-3 text-xs font-medium capitalize ${tab === t ? "bg-steel text-ink" : "text-mute"}`}
           >
             {t}
           </button>
@@ -276,6 +287,7 @@ function Yard({ game }: { game: GameState }) {
 
 let shopScroll = 0;
 let shopLast = 0;
+let lastFirstId = "";
 
 function Shop({ game }: { game: GameState }) {
   const ITEM_H = 72;
@@ -287,6 +299,10 @@ function Shop({ game }: { game: GameState }) {
       const dt = Math.min(0.05, (now - shopLast) / 1000);
       shopLast = now;
       shopScroll += dt * 22;
+      if (shopScroll >= 72) {
+        shopScroll -= 72;
+        commit(rotateShop(getGame()));
+      }
       bump((n) => n + 1);
       raf = requestAnimationFrame(tick);
     };
@@ -295,9 +311,7 @@ function Shop({ game }: { game: GameState }) {
   }, []);
 
   const offers = game.shop.offers;
-  const n = Math.max(1, offers.length);
-  const totalH = n * ITEM_H;
-  const y = shopScroll % totalH;
+  const y = shopScroll;
 
   const iconic = game.shop.iconic;
   const iconicLeft = iconic && game.shop.iconicUntil ? Math.max(0, Math.ceil((game.shop.iconicUntil - Date.now()) / 60000)) : 0;
@@ -305,6 +319,7 @@ function Shop({ game }: { game: GameState }) {
 
   return (
     <Card title="Shop">
+      <div className="flex h-[calc(100dvh-16rem)] flex-col">
       {iconic && (
         <div className="mb-3 flex items-center gap-3 rounded-sm bg-raised p-3 text-sm" style={{ borderLeft: "4px solid #e2a14a" }}>
           <img src={TYPE_ICONS[iconic.type]} alt="" className="h-12 w-12 rounded-sm object-cover" />
@@ -318,13 +333,11 @@ function Shop({ game }: { game: GameState }) {
         </div>
       )}
       <p className="text-xs text-mute">Conveyor keeps moving · buy before it scrolls off</p>
-      <div className="relative h-[50vh] overflow-hidden">
+      <div className="relative min-h-0 flex-1 overflow-hidden">
         {offers.map((offer, i) => {
-          let top = i * ITEM_H - y;
-          if (top < -ITEM_H) top += totalH;
-          if (top > totalH - ITEM_H) top -= totalH;
-          if (top < -ITEM_H || top > 520) return null;
-          const isRebirth = game.rebirthNeed.includes(offer.name ?? "");
+          const top = i * ITEM_H - y;
+          if (top < -ITEM_H || top > 640) return null;
+          const isRebirth = (game.rebirthNeed ?? []).some((n) => n.name === offer.name && offer.variant >= n.variant);
           return (
             <div
               key={offer.id}
@@ -349,6 +362,7 @@ function Shop({ game }: { game: GameState }) {
             </div>
           );
         })}
+      </div>
       </div>
     </Card>
   );

@@ -47,10 +47,10 @@ export type GameState = {
   sound: boolean;
   droids: Droid[];
   storage: StoredDroid[];
-  shop: { offers: ShopOffer[]; nextRefresh: number; iconic?: ShopOffer | null; iconicUntil?: number };
+  shop: { offers: ShopOffer[]; nextRefresh: number; iconic?: ShopOffer | null; iconicUntil?: number; dropped?: number };
   builds: { type: TypeId; variant: Variant; rarity: Rarity; name: string; left: number; total: number; section: "battle" | "astro" | "building" }[];
   fusionBuilds: { type: TypeId; variant: Variant; rarity: Rarity; name: string; left: number; total: number }[];
-  rebirthNeed: string[];
+  rebirthNeed: { name: string; variant: number }[];
   upgrades: { tap: number; money: number; shop: number; slots: number; fusionSlots: number };
   tapLevel: number;
   critLevel?: number;
@@ -72,6 +72,7 @@ export type GameState = {
   maxDroids: number;
   offlineCap: number;
   notifiedRebirth: boolean;
+  rebirthPing?: string;
   notifiedIconic: boolean;
   feedback: { text: string; amount: number; at: number }[];
   eventCooldown: number;

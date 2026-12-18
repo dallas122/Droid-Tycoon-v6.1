@@ -3,20 +3,22 @@
 @theme {
   --font-sans: "Figtree", ui-sans-serif, system-ui, sans-serif;
   --font-display: "Newsreader", ui-serif, Georgia, serif;
-  --color-ink: #0a0a0b;
-  --color-panel: #121418;
-  --color-raised: #1a1c22;
-  --color-line: #2c303a;
-  --color-paper: #f3f1ec;
-  --color-mute: #b7b6ae;
-  --color-faint: #8d8d84;
-  --color-steel: #d5d8de;
-  --color-rust: #e39a8c;
-  --radius-xs: 4px;
-  --radius-sm: 8px;
-  --radius-md: 12px;
-  --radius-lg: 16px;
-  --radius-xl: 24px;
+  --color-ink: #0c1020;
+  --color-panel: #171d33;
+  --color-raised: #222a48;
+  --color-line: #33406a;
+  --color-paper: #f7f4ef;
+  --color-mute: #c5c2d6;
+  --color-faint: #8f8ca3;
+  --color-steel: #7ee0ff;
+  --color-brass: #ffc857;
+  --color-rust: #ff7a8a;
+  --color-violet: #b388ff;
+  --radius-xs: 8px;
+  --radius-sm: 14px;
+  --radius-md: 18px;
+  --radius-lg: 22px;
+  --radius-xl: 28px;
 }
 
 :root {
@@ -36,13 +38,15 @@
   html,
   body {
     min-height: 100%;
-    background: #0a0a0b;
+    background: #0c1020;
     color: var(--color-paper);
     font-family: var(--font-sans);
   }
 
   body {
-    background-image: linear-gradient(#0a0a0b, #101114);
+    background-image: radial-gradient(circle at 20% 0%, #2a1f4a 0%, transparent 40%),
+      radial-gradient(circle at 90% 10%, #163a4a 0%, transparent 35%),
+      linear-gradient(#0c1020, #12182c);
     background-attachment: fixed;
   }
 

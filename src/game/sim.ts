@@ -1,5 +1,5 @@
 import type { GameState, TypeId, Variant, Rarity, Droid, StoredDroid } from "./types";
-import { ALL_DROIDS, ICONIC_DROIDS, findDroidDef, findByName, findRecipe, nextRarity, SHOP_ODDS, SHOP_OFFERS, rarityBuildTime, variantMult } from "./catalog";
+import { ALL_DROIDS, ICONIC_DROIDS, findDroidDef, findByName, findRecipe, nextRarity, SHOP_ODDS, SHOP_OFFERS, rarityBuildTime, variantMult, VARIANT_LABELS } from "./catalog";
 
 export function createGame(seed: number, company = "Helix Yard"): GameState {
   const s: GameState = {
@@ -19,7 +19,7 @@ export function createGame(seed: number, company = "Helix Yard"): GameState {
     sound: true,
     droids: [],
     storage: [],
-    shop: { offers: [], nextRefresh: 30, iconic: null, iconicUntil: 0 },
+    shop: { offers: [], nextRefresh: 4, iconic: null, iconicUntil: 0 },
     builds: [],
     fusionBuilds: [],
     upgrades: { tap: 0, money: 0, shop: 0, slots: 3, fusionSlots: 1 },
@@ -51,8 +51,8 @@ export function createGame(seed: number, company = "Helix Yard"): GameState {
     feedback: [],
     eventCooldown: 600 + Math.floor(Math.random() * 300),
   };
-  fillShop(s);
   rollRebirthNeed(s);
+  fillShop(s);
   return s;
 }
 
@@ -150,26 +150,41 @@ function addShopOffer(s: GameState) {
     name: def.name,
     seq: s.serial,
   });
-  // 1% chance this new offer is a needed rebirth droid
+  const last = s.shop.offers[s.shop.offers.length - 1];
+  const matches = (o: { name?: string; variant?: number } | undefined) =>
+    !!o && s.rebirthNeed.some((n) => {
+      const need = typeof n === "string" ? { name: n, variant: 1 } : n;
+      return need.name === o.name && (o.variant ?? 1) >= (need.variant ?? 1);
+    });
   if (s.rebirthNeed.length && rand(s) < 0.08) {
-    const neededName = s.rebirthNeed[Math.floor(rand(s) * s.rebirthNeed.length)]!;
-    const needDef = ALL_DROIDS.find((d) => d.name === neededName);
+    const needed = s.rebirthNeed[Math.floor(rand(s) * s.rebirthNeed.length)]!;
+    const needDef = ALL_DROIDS.find((d) => d.name === needed.name);
     if (needDef) {
       s.shop.offers[s.shop.offers.length - 1] = {
         id: `o${s.serial++}`,
         type: needDef.type,
-        variant: needDef.variant,
+        variant: needed.variant as Variant,
         rarity: needDef.rarity,
-        price: needDef.price,
+        price: Math.floor(needDef.price * variantMult(needed.variant)),
         name: needDef.name,
         seq: s.serial,
       };
     }
   }
+  const added = s.shop.offers[s.shop.offers.length - 1];
+  if (matches(added)) {
+    s.rebirthPing = `${added!.name} ${VARIANT_LABELS[added!.variant] ?? ""}|${Date.now()}|${s.serial}`;
+  }
 }
 
+
 function fillShop(s: GameState) {
-  while (s.shop.offers.length < 8) addShopOffer(s);
+  while (s.shop.offers.length < 12) addShopOffer(s);
+  const hit = s.shop.offers.find((o) => s.rebirthNeed.some((n) => {
+    const need = typeof n === "string" ? { name: n, variant: 1 } : n;
+    return need.name === o.name && (o.variant ?? 1) >= (need.variant ?? 1);
+  }));
+  if (hit) s.rebirthPing = `${hit.name} ${VARIANT_LABELS[hit.variant] ?? ""}|${Date.now()}`.trim();
 }
 
 export function buyOffer(prev: GameState, offerId: string): GameState {
@@ -255,7 +270,16 @@ export function tapAction(prev: GameState): GameState {
   for (const b of s.builds) b.left = Math.max(0, b.left - gain);
   for (const b of s.fusionBuilds) b.left = Math.max(0, b.left - gain * 0.75);
   const buildNote = (s.builds.length + s.fusionBuilds.length) > 0 ? " +build" : "";
-  s.feedback.push({ text: (isCrit ? "CRIT +" : "+") + finalAmount + buildNote, amount: finalAmount, at: Date.now() });
+  let shardNote = "";
+  if (s.event?.kind === "shards") {
+    s.eventTaps = (s.eventTaps ?? 0) + 1;
+    if (s.eventTaps >= 10) {
+      s.shards += 1;
+      s.eventTaps = 0;
+      shardNote = " +shard";
+    }
+  }
+  s.feedback.push({ text: (isCrit ? "CRIT +" : "+") + finalAmount + buildNote + shardNote, amount: finalAmount, at: Date.now(), crit: isCrit });
   return s;
 }
 
@@ -423,7 +447,7 @@ export function assignJob(prev: GameState, droidId: string): GameState {
 }
 
 function rollRebirthNeed(s: GameState) {
-  const steps = [
+  const patterns = [
     ["common", "common", "common"],
     ["common", "common", "uncommon"],
     ["common", "uncommon", "uncommon"],
@@ -435,24 +459,35 @@ function rollRebirthNeed(s: GameState) {
     ["rare", "epic", "epic"],
     ["epic", "epic", "epic"],
     ["epic", "epic", "legendary"],
+    ["epic", "legendary", "legendary"],
+    ["legendary", "legendary", "legendary"],
   ];
-  const step = steps[Math.min(s.rebirth, steps.length - 1)];
-  const need: string[] = [];
+  const band = Math.min(Math.floor(s.rebirth / 3), patterns.length - 1);
+  const step = patterns[band];
+  const inBand = s.rebirth % 3;
+  const variant = Math.min(7, 1 + inBand + Math.floor(s.rebirth / 12));
+  const need: { name: string; variant: number }[] = [];
   for (const rar of step) {
-    const pool = ALL_DROIDS.filter((d) => d.rarity === rar && !need.includes(d.name));
-    if (pool.length) need.push(pool[Math.floor(rand(s) * pool.length)]!.name);
+    const pool = ALL_DROIDS.filter((d) => d.rarity === rar && !need.some((n) => n.name === d.name));
+    if (!pool.length) continue;
+    const def = pool[Math.floor(rand(s) * pool.length)]!;
+    need.push({ name: def.name, variant });
   }
   s.rebirthNeed = need;
   s.notifiedRebirth = false;
 }
 
 export function reforgeRequirements(s: GameState) {
-  if (!s.rebirthNeed || s.rebirthNeed.length === 0) rollRebirthNeed(s);
+  const first = s.rebirthNeed?.[0] as { name?: string; variant?: number } | string | undefined;
+  if (!s.rebirthNeed || s.rebirthNeed.length === 0 || typeof first === "string" || !first?.name) {
+    rollRebirthNeed(s);
+  }
   const need = s.rebirthNeed;
-  const have = need.filter((name) => s.droids.some((d) => d.name === name));
+  const have = need.filter((n) => s.droids.some((d) => d.name === n.name && d.variant >= n.variant));
   const creditNeed = Math.floor(400 * Math.pow(4.2, s.rebirth));
   const met = have.length === need.length && need.length > 0 && s.credits >= creditNeed;
-  return { need, have, met, creditNeed, text: `Need: ${need.join(", ")} and ${creditNeed} credits` };
+  const text = need.map((n) => `${n.name} ${VARIANT_LABELS[n.variant] ?? "Default"}+`).join(", ");
+  return { need, have, met, creditNeed, text: `Need: ${text} and ${creditNeed} credits` };
 }
 
 export function reforge(prev: GameState): GameState {
@@ -485,9 +520,9 @@ export function superRebirth(prev: GameState): GameState {
   return s;
 }
 
-function maybeStartEvent(s: GameState) {
+function maybeStartEvent(s: GameState, dt: number) {
   if (s.event) return;
-  s.eventCooldown = (s.eventCooldown ?? 600) - 0.016;
+  s.eventCooldown = (s.eventCooldown ?? 600) - dt;
   if (s.eventCooldown > 0) return;
   const kinds: Array<"credits" | "shop" | "build" | "shards"> = ["credits", "shop", "build", "shards"];
   const kind = kinds[Math.floor(rand(s) * kinds.length)]!;
@@ -555,22 +590,17 @@ export function step(prev: GameState, dt: number): GameState {
   } else {
     maybeStartEvent(s, dt);
   }
-  // rotate the belt slowly — one in, one out, so it stays continuous
-  s.shop.nextRefresh -= dt;
-  if (s.shop.nextRefresh <= 0) {
-    addShopOffer(s);
-    if (s.shop.offers.length > 16) s.shop.offers.shift();
-    s.shop.nextRefresh = 7;
-  }
-  while (s.shop.offers.length < 12) addShopOffer(s);
+  // keep feeding the bottom of the belt
+  while (s.shop.offers.length < 18) addShopOffer(s);
+  if (!s.rebirthNeed || s.rebirthNeed.length === 0) rollRebirthNeed(s);
   if (!s.shop.iconic || Date.now() >= (s.shop.iconicUntil ?? 0)) {
     rollIconic(s);
   }
   // rebirth notify
   if (!s.notifiedRebirth && s.rebirthNeed.length) {
-    const hit = s.shop.offers.some((o) => s.rebirthNeed.includes(o.name ?? ""));
+    const hit = s.shop.offers.some((o) => s.rebirthNeed.some((n) => (typeof n === "string" ? n : n.name) === o.name));
     if (hit) s.notifiedRebirth = true;
-  } else if (s.notifiedRebirth && !s.shop.offers.some((o) => s.rebirthNeed.includes(o.name ?? ""))) {
+  } else if (s.notifiedRebirth && !s.shop.offers.some((o) => s.rebirthNeed.some((n) => (typeof n === "string" ? n : n.name) === o.name))) {
     s.notifiedRebirth = false;
   }
   // iconic notify
@@ -695,5 +725,14 @@ export function startMiniGame(prev: GameState, role: TypeId, droidId: string): G
     assigned: [droidId],
     reward,
   });
+  return s;
+}
+
+export function rotateShop(prev: GameState): GameState {
+  const s = structuredClone(prev);
+  if (!s.shop.offers.length) return prev;
+  s.shop.offers.shift();
+  addShopOffer(s);
+  while (s.shop.offers.length < 18) addShopOffer(s);
   return s;
 }
