@@ -1,0 +1,113 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Figtree", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Newsreader", ui-serif, Georgia, serif;
+  --color-ink: #0a0a0b;
+  --color-panel: #121418;
+  --color-raised: #1a1c22;
+  --color-line: #2c303a;
+  --color-paper: #f3f1ec;
+  --color-mute: #b7b6ae;
+  --color-faint: #8d8d84;
+  --color-steel: #d5d8de;
+  --color-rust: #e39a8c;
+  --radius-xs: 4px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 24px;
+}
+
+:root {
+  --motion-quick: 150ms;
+  --motion-fast: 250ms;
+  --ease-smooth: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  color-scheme: dark;
+}
+
+@layer base {
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+
+  html,
+  body {
+    min-height: 100%;
+    background: #0a0a0b;
+    color: var(--color-paper);
+    font-family: var(--font-sans);
+  }
+
+  body {
+    background-image: linear-gradient(#0a0a0b, #101114);
+    background-attachment: fixed;
+  }
+
+  ::selection {
+    background: var(--color-steel);
+    color: var(--color-ink);
+  }
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+.modal-pop[data-state="open"] {
+  animation: modal-in var(--motion-fast) var(--ease-smooth);
+}
+
+.modal-pop[data-state="closed"] {
+  animation: modal-out var(--motion-quick) var(--ease-out);
+}
+
+@keyframes modal-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+@keyframes modal-out {
+  from {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.98);
+  }
+}
+
+.berth-dot {
+  animation: berth-work 2.6s var(--ease-smooth) infinite;
+}
+
+@keyframes berth-work {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.safe-dock {
+  padding-bottom: calc(0.5rem + env(safe-area-inset-bottom));
+}
+
+body {
+  padding-top: env(safe-area-inset-top);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .modal-pop[data-state="open"],
+  .modal-pop[data-state="closed"],
+  .berth-dot {
+    animation: none;
+  }
+}

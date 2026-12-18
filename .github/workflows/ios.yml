@@ -1,0 +1,75 @@
+name: Build iPhone app
+
+# Run it by hand: GitHub > Actions > "Build iPhone app" > Run workflow.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ios:
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - name: Starting build
+        run: echo "Runner is online. Starting iOS build..."
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install dependencies
+        run: |
+          for i in 1 2 3; do
+            npm install --no-audit --no-fund && break
+            echo "Install attempt $i failed, retrying..."
+            sleep 10
+          done
+
+      - name: Build the game
+        run: npm run build
+
+      - name: Create the iOS project
+        run: |
+          for i in 1 2 3; do
+            npx cap add ios && break
+            echo "cap add attempt $i failed, retrying..."
+            sleep 5
+          done
+
+      # Cosmetic only: if this fails the app just keeps the default icon.
+      - name: App icon and splash screen
+        continue-on-error: true
+        run: npx capacitor-assets generate --ios --iconBackgroundColor "#0a0a0b" --splashBackgroundColor "#0a0a0b"
+
+      - name: Copy the game into the iOS project
+        run: npx cap sync ios
+
+      - name: Archive (unsigned)
+        working-directory: ios/App
+        run: |
+          if [ -d App.xcworkspace ]; then TARGET=(-workspace App.xcworkspace); else TARGET=(-project App.xcodeproj); fi
+          xcodebuild archive "${TARGET[@]}" \
+            -scheme App \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/App.xcarchive" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
+
+      - name: Package the .ipa
+        run: |
+          APP=$(find "$RUNNER_TEMP/App.xcarchive/Products/Applications" -maxdepth 1 -name "*.app" | head -n 1)
+          test -n "$APP"
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          cp -R "$APP" "$RUNNER_TEMP/ipa/Payload/"
+          (cd "$RUNNER_TEMP/ipa" && zip -qry "$GITHUB_WORKSPACE/Droid-Tycoon.ipa" Payload)
+          ls -la Droid-Tycoon.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Droid-Tycoon-ipa
+          path: Droid-Tycoon.ipa
+          if-no-files-found: error

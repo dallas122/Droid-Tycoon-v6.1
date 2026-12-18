@@ -1,0 +1,6 @@
+{
+  "appId": "com.droidtycoon.app",
+  "appName": "Droid Tycoon",
+  "webDir": "dist",
+  "backgroundColor": "#0a0a0b"
+}
