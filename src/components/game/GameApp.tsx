@@ -57,16 +57,8 @@ export function GameApp() {
   const game = useSyncExternalStore(subscribe, getGame);
   const [tab, setTab] = useState<"yard" | "shop" | "shards" | "fuse" | "index">("yard");
   const [tutorialStep, setTutorialStep] = useState(0);
-  const [toast, setToast] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (game?.notifiedRebirth && game.rebirthNeed.length) {
-      const names = game.rebirthNeed.join(", ");
-      setToast(`Rebirth droid in shop: ${names}`);
-      const t = setTimeout(() => setToast(null), 6000);
-      return () => clearTimeout(t);
-    }
-  }, [game?.notifiedRebirth, game?.rebirthNeed]);
+  const rebirthOnBelt = game?.shop.offers.filter((o) => game.rebirthNeed.includes(o.name ?? "")).map((o) => o.name) ?? [];
+  const rebirthBanner = rebirthOnBelt.length ? `Rebirth droid in shop: ${[...new Set(rebirthOnBelt)].join(", ")}` : null;
 
   if (!game) return <div className="flex h-dvh items-center justify-center bg-ink text-paper">Loading...</div>;
 
@@ -102,22 +94,22 @@ export function GameApp() {
           Event active: {game.event.kind} ×{game.event.multiplier.toFixed(1)} · {Math.ceil(game.event.left)}s left
         </div>
       )}
-      {toast && (
-        <div className={`sticky z-40 mx-4 rounded-sm bg-brass px-4 py-2 text-center text-sm text-ink ${game.event ? "mt-1" : "mt-2"}`}>
-          {toast}
+      {rebirthBanner && (
+        <div className="sticky z-40 mx-4 rounded-sm bg-brass px-4 py-2 text-center text-sm text-ink mt-2">
+          {rebirthBanner}
         </div>
       )}
       <main className="flex-1 overflow-y-auto p-4 pb-44">
-        {tab === "yard" && <Yard game={game} />}
-        {tab === "shop" && <Shop game={game} />}
-        {tab === "shards" && <ShardShop game={game} />}
-        {tab === "fuse" && <Fuse game={game} />}
-        {tab === "index" && <Index game={game} />}
+        <div style={{ display: tab === "yard" ? "block" : "none" }}><Yard game={game} /></div>
+        <div style={{ display: tab === "shop" ? "block" : "none" }}><Shop game={game} /></div>
+        <div style={{ display: tab === "shards" ? "block" : "none" }}><ShardShop game={game} /></div>
+        <div style={{ display: tab === "fuse" ? "block" : "none" }}><Fuse game={game} /></div>
+        <div style={{ display: tab === "index" ? "block" : "none" }}><Index game={game} /></div>
       </main>
       <button
         type="button"
         onClick={() => commit(tapAction(getGame()))}
-        className="fixed bottom-24 left-1/2 z-30 -translate-x-1/2 rounded-full bg-steel px-14 py-5 text-lg font-medium text-ink shadow-lg active:scale-95"
+        className="fixed left-4 right-4 z-30 rounded-full bg-steel py-5 text-lg font-medium text-ink shadow-lg active:scale-95"
         style={{ bottom: "calc(5.5rem + env(safe-area-inset-bottom))" }}
       >
         TAP
@@ -282,12 +274,35 @@ function Yard({ game }: { game: GameState }) {
   );
 }
 
+let shopScroll = 0;
+let shopLast = 0;
+
 function Shop({ game }: { game: GameState }) {
+  const ITEM_H = 72;
+  const [, bump] = useState(0);
+  useEffect(() => {
+    let raf = 0;
+    shopLast = performance.now();
+    const tick = (now: number) => {
+      const dt = Math.min(0.05, (now - shopLast) / 1000);
+      shopLast = now;
+      shopScroll += dt * 22;
+      bump((n) => n + 1);
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, []);
+
   const offers = game.shop.offers;
-  const loop = offers.length ? [...offers, ...offers] : [];
+  const n = Math.max(1, offers.length);
+  const totalH = n * ITEM_H;
+  const y = shopScroll % totalH;
+
   const iconic = game.shop.iconic;
   const iconicLeft = iconic && game.shop.iconicUntil ? Math.max(0, Math.ceil((game.shop.iconicUntil - Date.now()) / 60000)) : 0;
   const iconicName = iconic?.name || ICONIC_DROIDS.find((d) => d.boost === iconic?.boost)?.name || "Iconic";
+
   return (
     <Card title="Shop">
       {iconic && (
@@ -304,37 +319,37 @@ function Shop({ game }: { game: GameState }) {
       )}
       <p className="text-xs text-mute">Conveyor keeps moving · buy before it scrolls off</p>
       <div className="relative h-[50vh] overflow-hidden">
-        <div className="shop-belt flex flex-col gap-2">
-          {loop.map((offer, i) => {
-            const isRebirth = game.rebirthNeed.includes(offer.name ?? "");
-            return (
-              <div
-                key={offer.id + (i < offers.length ? "a" : "b")}
-                className={`flex items-center gap-3 rounded-sm p-2 text-xs ${isRebirth ? "ring-2 ring-brass" : ""}`}
-                style={{
-                  background: `${VARIANT_COLORS[offer.variant]}22`,
-                  border: `1px solid ${VARIANT_COLORS[offer.variant]}55`,
-                  borderLeft: `4px solid ${VARIANT_COLORS[offer.variant]}`,
-                  boxShadow: VARIANT_GLOW[offer.variant],
-                }}
-              >
-                <img src={TYPE_ICONS[offer.type]} alt="" className="h-10 w-10 shrink-0 rounded-sm object-cover" />
-                <div className="flex-1 min-w-0">
-                  <div className="truncate">{offer.name}</div>
-                  <div><VariantTag v={offer.variant} /> · {offer.rarity}</div>
-                </div>
-                <Button size="sm" disabled={game.credits < offer.price} onClick={() => commit(buyOffer(getGame(), offer.id))}>
-                  {offer.price}
-                </Button>
+        {offers.map((offer, i) => {
+          let top = i * ITEM_H - y;
+          if (top < -ITEM_H) top += totalH;
+          if (top > totalH - ITEM_H) top -= totalH;
+          if (top < -ITEM_H || top > 520) return null;
+          const isRebirth = game.rebirthNeed.includes(offer.name ?? "");
+          return (
+            <div
+              key={offer.id}
+              className={`absolute left-0 right-0 mx-1 flex items-center gap-3 rounded-sm p-2 text-xs ${isRebirth ? "ring-2 ring-brass" : ""}`}
+              style={{
+                top,
+                height: ITEM_H - 6,
+                background: `${VARIANT_COLORS[offer.variant]}22`,
+                border: `1px solid ${VARIANT_COLORS[offer.variant]}55`,
+                borderLeft: `4px solid ${VARIANT_COLORS[offer.variant]}`,
+                boxShadow: VARIANT_GLOW[offer.variant],
+              }}
+            >
+              <img src={TYPE_ICONS[offer.type]} alt="" className="h-10 w-10 shrink-0 rounded-sm object-cover" />
+              <div className="flex-1 min-w-0">
+                <div className="truncate">{offer.name}</div>
+                <div><VariantTag v={offer.variant} /> · {offer.rarity}</div>
               </div>
-            );
-          })}
-        </div>
+              <Button size="sm" disabled={game.credits < offer.price} onClick={() => commit(buyOffer(getGame(), offer.id))}>
+                {offer.price}
+              </Button>
+            </div>
+          );
+        })}
       </div>
-      <style>{`
-        .shop-belt { animation: belt 50s linear infinite; will-change: transform; }
-        @keyframes belt { 0% { transform: translateY(0); } 100% { transform: translateY(-50%); } }
-      `}</style>
     </Card>
   );
 }

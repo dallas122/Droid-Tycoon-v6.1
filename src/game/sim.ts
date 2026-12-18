@@ -52,6 +52,7 @@ export function createGame(seed: number, company = "Helix Yard"): GameState {
     eventCooldown: 600 + Math.floor(Math.random() * 300),
   };
   fillShop(s);
+  rollRebirthNeed(s);
   return s;
 }
 
@@ -150,7 +151,7 @@ function addShopOffer(s: GameState) {
     seq: s.serial,
   });
   // 1% chance this new offer is a needed rebirth droid
-  if (s.rebirthNeed.length && rand(s) < 0.01) {
+  if (s.rebirthNeed.length && rand(s) < 0.08) {
     const neededName = s.rebirthNeed[Math.floor(rand(s) * s.rebirthNeed.length)]!;
     const needDef = ALL_DROIDS.find((d) => d.name === neededName);
     if (needDef) {
@@ -552,17 +553,25 @@ export function step(prev: GameState, dt: number): GameState {
     s.event.left -= dt;
     if (s.event.left <= 0) s.event = null;
   } else {
-    maybeStartEvent(s);
+    maybeStartEvent(s, dt);
   }
-  // belt stays stable — only refill if short, never shift on a timer
-  while (s.shop.offers.length < 14) addShopOffer(s);
+  // rotate the belt slowly — one in, one out, so it stays continuous
+  s.shop.nextRefresh -= dt;
+  if (s.shop.nextRefresh <= 0) {
+    addShopOffer(s);
+    if (s.shop.offers.length > 16) s.shop.offers.shift();
+    s.shop.nextRefresh = 7;
+  }
+  while (s.shop.offers.length < 12) addShopOffer(s);
   if (!s.shop.iconic || Date.now() >= (s.shop.iconicUntil ?? 0)) {
     rollIconic(s);
   }
   // rebirth notify
   if (!s.notifiedRebirth && s.rebirthNeed.length) {
-    const hit = s.shop.offers.some((o) => s.rebirthNeed.includes(findDroidDef(o.type, o.variant)?.name ?? ""));
+    const hit = s.shop.offers.some((o) => s.rebirthNeed.includes(o.name ?? ""));
     if (hit) s.notifiedRebirth = true;
+  } else if (s.notifiedRebirth && !s.shop.offers.some((o) => s.rebirthNeed.includes(o.name ?? ""))) {
+    s.notifiedRebirth = false;
   }
   // iconic notify
   if (s.shop.iconic && !s.notifiedIconic) {
