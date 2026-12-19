@@ -95,7 +95,7 @@ export function GameApp() {
   if (!game) return <div className="flex h-dvh items-center justify-center bg-ink text-paper">Loading...</div>;
 
   return (
-    <div className="flex h-dvh flex-col bg-ink text-paper">
+    <div className="fixed inset-0 flex flex-col overflow-hidden bg-ink text-paper" style={{ touchAction: tab === "shop" ? "none" : "auto", overscrollBehavior: "none" }}>
       <header className="flex items-center justify-between border-b border-line px-4 py-3" style={{ paddingTop: "calc(0.75rem + env(safe-area-inset-top))" }}>
         <span className="font-display text-lg">{game.company}</span>
         <span className="tabular text-sm">{Math.floor(game.credits)} · {game.shards}</span>
@@ -139,7 +139,7 @@ export function GameApp() {
         </div>
       )}
       <main
-        className={`flex min-h-0 flex-1 flex-col p-3 ${tab === "shop" || tab === "yard" ? "overflow-hidden pb-40" : "overflow-y-auto pb-44"} ${tab === "index" ? "" : "no-scrollbar"}`}
+        className={`flex min-h-0 flex-1 flex-col p-3 ${tab === "shop" || tab === "yard" ? "overflow-hidden overscroll-none pb-40" : "overflow-y-auto pb-44"} ${tab === "index" ? "" : "no-scrollbar"}`}
         onTouchStart={(e) => { touchX.current = e.touches[0]?.clientX ?? 0; }}
         onTouchEnd={(e) => {
           const x = e.changedTouches[0]?.clientX ?? 0;
@@ -152,7 +152,7 @@ export function GameApp() {
       >
         <div className="min-h-0 flex-1 overflow-hidden" style={{ display: tab === "yard" ? "flex" : "none" }}><Yard game={game} /></div>
         <div style={{ display: tab === "droids" ? "block" : "none" }}><Droids game={game} /></div>
-        <div className="min-h-0 flex-1" style={{ display: tab === "shop" ? "flex" : "none" }}><Shop game={game} /></div>
+        <div className="min-h-0 flex-1 overflow-hidden overscroll-none" style={{ display: tab === "shop" ? "flex" : "none", touchAction: "none" }}><Shop game={game} /></div>
         <div style={{ display: tab === "shards" ? "block" : "none" }}><ShardShop game={game} /></div>
         <div style={{ display: tab === "index" ? "block" : "none" }}><Index game={game} /></div>
       </main>

@@ -36,11 +36,13 @@
   }
 
   html,
-  body {
-    min-height: 100%;
+  body,
+  #root {
+    height: 100%;
+    overflow: hidden;
+    overscroll-behavior: none;
     background: #0c1020;
     color: var(--color-paper);
-    font-family: var(--font-sans);
   }
 
   body {
