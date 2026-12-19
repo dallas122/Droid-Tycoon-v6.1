@@ -22,7 +22,7 @@ export function createGame(seed: number, company = "Helix Yard"): GameState {
     shop: { offers: [], nextRefresh: 4, iconic: null, iconicUntil: 0 },
     builds: [],
     fusionBuilds: [],
-    upgrades: { tap: 0, money: 0, shop: 0, slots: 3, fusionSlots: 1 },
+    upgrades: { tap: 0, money: 0, shop: 0, slots: 1, fusionSlots: 1 },
     tapLevel: 0,
     critLevel: 0,
     critMultLevel: 0,
@@ -390,6 +390,7 @@ export function buyFusionSlots(prev: GameState): GameState {
 export function buyUpgrade(prev: GameState, kind: "tap" | "money" | "shop" | "slots"): GameState {
   const s = structuredClone(prev);
   const level = s.upgrades[kind] ?? 0;
+  if (kind === "slots" && level >= 3) return prev;
   const cost = 12 + level * 12;
   if (s.shards < cost) return prev;
   s.shards -= cost;
@@ -498,10 +499,11 @@ export function reforge(prev: GameState): GameState {
   rollRebirthNeed(s);
   s.maxDroids = (prev.maxDroids ?? 10) + 2;
   s.shards = prev.shards + 6 + prev.rebirth * 2;
-  s.upgrades = { ...prev.upgrades, slots: (prev.upgrades?.slots ?? 3) + 1 };
+  s.upgrades = { ...prev.upgrades, slots: s.rebirth >= 3 ? 3 : Math.min(prev.upgrades?.slots ?? 1, 3) };
   s.seen = prev.seen ?? {};
   s.tapLevel = 0;
   s.seenIntro = true;
+  s.tutorialDone = prev.tutorialDone !== false;
   s.droids = structuredClone(prev.droids).map((d) => ({ ...d, duty: "floor", jobId: null }));
   s.storage = structuredClone(prev.storage);
   return s;
@@ -519,6 +521,7 @@ export function superRebirth(prev: GameState): GameState {
   s.upgrades = prev.upgrades;
   s.seen = prev.seen ?? {};
   s.seenIntro = true;
+  s.tutorialDone = prev.tutorialDone !== false;
   return s;
 }
 
@@ -730,11 +733,12 @@ export function startMiniGame(prev: GameState, role: TypeId, droidId: string): G
   return s;
 }
 
-export function rotateShop(prev: GameState): GameState {
+export function rotateShop(prev: GameState, keep = 9): GameState {
   const s = structuredClone(prev);
   if (!s.shop.offers.length) return prev;
   s.shop.offers.shift();
   addShopOffer(s);
-  while (s.shop.offers.length < 12) addShopOffer(s);
+  while (s.shop.offers.length < keep) addShopOffer(s);
+  while (s.shop.offers.length > keep) s.shop.offers.pop();
   return s;
 }

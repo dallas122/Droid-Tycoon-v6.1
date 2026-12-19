@@ -21,13 +21,13 @@ const VARIANT_COLORS: Record<number, string> = {
 };
 
 const VARIANT_GLOW: Record<number, string> = {
-  1: "none",
-  2: "0 0 8px #f3f1ec55",
-  3: "0 0 12px #e2a14a88",
-  4: "0 0 14px #60a5fa99",
-  5: "0 0 16px #67e8f9aa",
-  6: "0 0 18px #e879f9bb",
-  7: "0 0 20px #a1a1aaccc",
+  1: "0 0 10px #9ca3af",
+  2: "0 0 14px #d6f3ff",
+  3: "0 0 16px #e2a14a",
+  4: "0 0 16px #60a5fa",
+  5: "0 0 18px #67e8f9",
+  6: "0 0 18px #e879f9",
+  7: "0 0 18px #f5f5f5",
 };
 
 const RARITY_COLORS: Record<string, string> = {
@@ -78,7 +78,9 @@ function Card({ title, children }: { title: string; children: React.ReactNode })
 
 export function GameApp() {
   const game = useSyncExternalStore(subscribe, getGame);
-  const [tab, setTab] = useState<"yard" | "shop" | "shards" | "fuse" | "index">("yard");
+  const [tab, setTab] = useState<"yard" | "droids" | "shop" | "shards" | "index">("yard");
+  const tabs = ["yard", "droids", "shop", "shards", "index"] as const;
+  const touchX = useRef(0);
   const [tutorialStep, setTutorialStep] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -119,6 +121,12 @@ export function GameApp() {
         @keyframes miniBounce { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
         @keyframes miniPulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.65; } }
         @keyframes conveyor { 0% { transform: translateY(0); } 100% { transform: translateY(-50%); } }
+        @keyframes stars { 0% { background-position: 0 0; } 100% { background-position: -200px 60px; } }
+        @keyframes shipFly { 0% { transform: translateX(0); } 50% { transform: translateX(48px) translateY(-8px); } 100% { transform: translateX(0); } }
+        @keyframes laser { 0% { transform: scaleX(0.15); opacity: 0.3; } 50% { transform: scaleX(1); opacity: 1; } 100% { transform: scaleX(0.15); opacity: 0.3; } }
+        @keyframes botShake { 0%, 100% { transform: translateX(0); } 50% { transform: translateX(6px); } }
+        @keyframes hammer { 0%, 100% { transform: rotate(-20deg); } 50% { transform: rotate(28deg); } }
+        @keyframes buildGrow { 0% { height: 10px; } 100% { height: 40px; } }
       `}</style>
       {game.event && (
         <div className="sticky top-0 z-50 mx-4 mt-2 rounded-sm bg-steel px-4 py-2 text-center text-sm text-ink">
@@ -131,7 +139,7 @@ export function GameApp() {
         </div>
       )}
       <main
-        className={`flex min-h-0 flex-1 flex-col p-4 ${tab === "shop" ? "overflow-hidden pb-40" : "overflow-y-auto pb-44"} ${tab === "index" ? "" : "no-scrollbar"}`}
+        className={`flex min-h-0 flex-1 flex-col p-3 ${tab === "shop" || tab === "yard" ? "overflow-hidden pb-40" : "overflow-y-auto pb-44"} ${tab === "index" ? "" : "no-scrollbar"}`}
         onTouchStart={(e) => { touchX.current = e.touches[0]?.clientX ?? 0; }}
         onTouchEnd={(e) => {
           const x = e.changedTouches[0]?.clientX ?? 0;
@@ -142,10 +150,10 @@ export function GameApp() {
           if (dx > 0 && i > 0) setTab(tabs[i - 1]);
         }}
       >
-        <div style={{ display: tab === "yard" ? "block" : "none" }}><Yard game={game} /></div>
+        <div className="min-h-0 flex-1 overflow-hidden" style={{ display: tab === "yard" ? "flex" : "none" }}><Yard game={game} /></div>
+        <div style={{ display: tab === "droids" ? "block" : "none" }}><Droids game={game} /></div>
         <div className="min-h-0 flex-1" style={{ display: tab === "shop" ? "flex" : "none" }}><Shop game={game} /></div>
         <div style={{ display: tab === "shards" ? "block" : "none" }}><ShardShop game={game} /></div>
-        <div style={{ display: tab === "fuse" ? "block" : "none" }}><Fuse game={game} /></div>
         <div style={{ display: tab === "index" ? "block" : "none" }}><Index game={game} /></div>
       </main>
       <button
@@ -160,7 +168,7 @@ export function GameApp() {
         TAP
       </button>
       <nav className="fixed bottom-0 left-0 right-0 flex gap-1 border-t border-line bg-panel/95 px-2 pt-2 backdrop-blur" style={{ paddingBottom: "calc(0.4rem + env(safe-area-inset-bottom))" }}>
-        {(["yard", "shop", "shards", "fuse", "index"] as const).map((t) => (
+        {(["yard", "droids", "shop", "shards", "index"] as const).map((t) => (
           <button
             key={t}
             type="button"
@@ -212,7 +220,8 @@ function Tutorial({ step, onNext, onDone }: { step: number; onNext: () => void; 
 function Yard({ game }: { game: GameState }) {
   const maxSlots = game.upgrades.slots ?? 3;
   return (
-    <Card title="Yard">
+    <div className="flex h-full min-h-0 w-full flex-col gap-2 overflow-hidden">
+      <h2 className="text-base font-semibold text-brass">Yard</h2>
       {game.combo > 1 && <p className="text-sm text-brass">Combo x{game.combo}</p>}
       <p className="text-xs text-mute">Build stations ({game.builds.length}/{maxSlots})</p>
       <div className="grid grid-cols-1 gap-2">
@@ -235,25 +244,69 @@ function Yard({ game }: { game: GameState }) {
           );
         })}
       </div>
+      {game.storage.length > 0 && (
+        <div>
+          <p className="mb-1 text-xs text-mute">Storage ({game.storage.length})</p>
+          {game.storage.map((item) => (
+            <div key={item.id} className="mb-1 flex items-center justify-between rounded-sm bg-raised px-3 py-2 text-sm">
+              <span>{item.name ?? findByName(item.name ?? "")?.name ?? item.type} · <VariantTag v={item.variant} /></span>
+              <span className="flex gap-2">
+                <button className="rounded-sm bg-steel px-4 py-2 text-sm font-medium text-ink" onClick={() => commit(startBuild(getGame(), item.id, 0))}>build</button>
+                {!item.iconic && <button className="rounded-sm bg-rust px-4 py-2 text-sm font-medium text-paper" onClick={() => commit(scrapStorage(getGame(), item.id))}>scrap</button>}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+      <div className="min-h-0 flex-1 overflow-hidden">
+        <Fuse game={game} />
+      </div>
+    </div>
+  );
+}
+
+function MissionScene({ role }: { role: string }) {
+  if (role === "astro") {
+    return (
+      <div className="relative h-16 w-full overflow-hidden rounded-sm" style={{ background: "radial-gradient(circle at 20% 30%, #1e3a5f, #070b16 70%)", backgroundImage: "radial-gradient(circle, #fff 1px, transparent 1px), radial-gradient(circle at 20% 30%, #1e3a5f, #070b16 70%)", backgroundSize: "18px 18px, 100% 100%", animation: "stars 4s linear infinite" }}>
+        <div className="absolute left-6 top-5 text-2xl" style={{ animation: "shipFly 2.4s ease-in-out infinite" }}>🚀</div>
+        <div className="absolute right-4 top-3 text-lg opacity-80">🪐</div>
+      </div>
+    );
+  }
+  if (role === "battle") {
+    return (
+      <div className="relative flex h-16 items-center justify-between overflow-hidden rounded-sm bg-[#1a1020] px-3">
+        <div className="text-2xl">🤖</div>
+        <div className="mx-2 h-1 flex-1 origin-left rounded-full bg-red-400" style={{ animation: "laser 0.8s ease-in-out infinite" }} />
+        <div className="flex gap-1 text-lg" style={{ animation: "botShake 0.4s ease-in-out infinite" }}>
+          <span>👾</span><span>👾</span><span>👾</span>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="relative flex h-16 items-end gap-3 overflow-hidden rounded-sm bg-[#1c2418] px-4 pb-2">
+      <div className="text-2xl" style={{ transformOrigin: "70% 80%", animation: "hammer 0.7s ease-in-out infinite" }}>🔨</div>
+      <div className="text-2xl">🤖</div>
+      <div className="mb-1 w-8 rounded-sm bg-brass" style={{ animation: "buildGrow 2.2s ease-in-out infinite alternate" }} />
+    </div>
+  );
+}
+
+function Droids({ game }: { game: GameState }) {
+  return (
+    <Card title="Droids">
       {(game.minigames ?? []).map((m) => {
         const droid = game.droids.find((d) => m.assigned.includes(d.id));
         const pct = Math.max(0, 100 - (m.left / m.total) * 100);
         return (
           <div key={m.id} className="mb-2 overflow-hidden rounded-sm bg-raised p-3 text-sm">
-            <div className="flex items-center gap-3">
-              <img
-                src={TYPE_ICONS[m.role]}
-                alt=""
-                className="h-12 w-12 rounded-sm object-cover"
-                style={{ animation: "miniBounce 1.1s ease-in-out infinite" }}
-              />
-              <div className="flex-1">
-                <p>{m.title} · {droid?.name ?? m.role}</p>
-                <p className="text-xs text-mute">{formatTime(m.left)} · pays {m.reward}</p>
-                <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-ink">
-                  <div className="h-full bg-steel" style={{ width: `${pct}%`, animation: "miniPulse 1.4s ease-in-out infinite" }} />
-                </div>
-              </div>
+            <MissionScene role={m.role} />
+            <p className="mt-2">{m.title} · {droid?.name ?? m.role}</p>
+            <p className="text-xs text-mute">{formatTime(m.left)} · pays {m.reward}</p>
+            <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-ink">
+              <div className="h-full bg-steel" style={{ width: `${pct}%` }} />
             </div>
           </div>
         );
@@ -276,20 +329,6 @@ function Yard({ game }: { game: GameState }) {
           );
         })}
       </div>
-      {game.storage.length > 0 && (
-        <div>
-          <p className="mb-1 text-xs text-mute">Storage ({game.storage.length})</p>
-          {game.storage.map((item) => (
-            <div key={item.id} className="mb-1 flex items-center justify-between rounded-sm bg-raised px-3 py-2 text-sm">
-              <span>{item.name ?? findByName(item.name ?? "")?.name ?? item.type} · <VariantTag v={item.variant} /></span>
-              <span className="flex gap-2">
-                <button className="text-xs text-steel" onClick={() => commit(startBuild(getGame(), item.id, 0))}>build</button>
-                {!item.iconic && <button className="text-xs text-rust" onClick={() => commit(scrapStorage(getGame(), item.id))}>scrap</button>}
-              </span>
-            </div>
-          ))}
-        </div>
-      )}
       <div className="flex flex-col gap-4">
         {[
           { title: "Battle", types: ["battle"] as TypeId[] },
@@ -307,7 +346,7 @@ function Yard({ game }: { game: GameState }) {
                     <span>{d.name} · <VariantTag v={d.variant} /> {d.iconic && "★"} · +{(((findByName(d.name)?.output ?? findDroidDef(d.type, d.variant)?.output ?? 2) * 0.18) * (d.boost === "double_credits" || d.boost === "credits" ? 2 : 1)).toFixed(1)}/s</span>
                   </span>
                   <span className="flex gap-2">
-                    {!d.iconic && <button className="text-xs text-rust" onClick={() => commit(sellDroid(getGame(), d.id))}>sell</button>}
+                    {!d.iconic && <button className="rounded-sm bg-rust px-4 py-2 text-sm font-medium text-paper" onClick={() => commit(sellDroid(getGame(), d.id))}>sell</button>}
                   </span>
                 </div>
               ))}
@@ -319,9 +358,10 @@ function Yard({ game }: { game: GameState }) {
   );
 }
 
-let shopScroll = 0;
+let shopScroll = 144;
 let shopLast = 0;
 let lastFirstId = "";
+let beltHeight = 480;
 
 function Shop({ game }: { game: GameState }) {
   const ITEM_H = 72;
@@ -331,7 +371,10 @@ function Shop({ game }: { game: GameState }) {
   useEffect(() => {
     const el = beltRef.current;
     if (!el) return;
-    const measure = () => setBeltH(el.clientHeight || 480);
+    const measure = () => {
+      beltHeight = el.clientHeight || 480;
+      setBeltH(beltHeight);
+    };
     measure();
     const obs = new ResizeObserver(measure);
     obs.observe(el);
@@ -346,7 +389,8 @@ function Shop({ game }: { game: GameState }) {
       shopScroll += dt * 22;
       if (shopScroll >= 72) {
         shopScroll -= 72;
-        commit(rotateShop(getGame()));
+        const keep = Math.max(4, Math.ceil(beltHeight / 72) + 3);
+        commit(rotateShop(getGame(), keep));
       }
       bump((n) => n + 1);
       raf = requestAnimationFrame(tick);
@@ -364,7 +408,7 @@ function Shop({ game }: { game: GameState }) {
 
   return (
     <div className="flex h-full min-h-0 w-full flex-col overflow-hidden">
-      <h2 className="mb-2 text-base font-semibold text-brass">Shop</h2>
+      <h2 className="mb-2 shrink-0 text-base font-semibold text-brass">Shop</h2>
       {iconic && (
         <div className="mb-3 flex items-center gap-3 rounded-sm bg-raised p-3 text-sm" style={{ borderLeft: "4px solid #e2a14a" }}>
           <img src={droidPhoto(iconicName, iconic.type)} alt="" className="h-12 w-12 rounded-sm object-cover" />
@@ -384,16 +428,18 @@ function Shop({ game }: { game: GameState }) {
           if (top < 0 || top > beltH) return null;
           const isRebirth = (game.rebirthNeed ?? []).some((n) => n.name === offer.name && offer.variant >= n.variant);
           return (
-            <div
+            <button
               key={offer.id}
-              className={`absolute left-0 right-0 mx-1 flex items-center gap-3 rounded-sm p-2 text-xs ${isRebirth ? "ring-2 ring-brass" : ""}`}
+              type="button"
+              disabled={game.credits < offer.price}
+              onClick={() => commit(buyOffer(getGame(), offer.id))}
+              className={`absolute left-0 right-0 mx-1 flex items-center gap-3 rounded-sm p-2 text-left text-xs disabled:opacity-50 ${isRebirth ? "ring-2 ring-brass" : ""}`}
               style={{
                 top,
                 height: ITEM_H - 6,
                 background: `${RARITY_COLORS[offer.rarity] ?? "#6b7280"}33`,
-                border: `1px solid ${RARITY_COLORS[offer.rarity] ?? "#6b7280"}88`,
-                borderLeft: `4px solid ${RARITY_COLORS[offer.rarity] ?? "#6b7280"}`,
-                boxShadow: VARIANT_GLOW[offer.variant],
+                border: `3px solid ${VARIANT_COLORS[offer.variant] ?? "#6b7280"}`,
+                boxShadow: `0 0 0 1px #000, ${VARIANT_GLOW[offer.variant]}`,
               }}
             >
               <img src={droidPhoto(offer.name, offer.type)} alt="" className="h-10 w-10 shrink-0 rounded-sm object-cover" />
@@ -401,10 +447,8 @@ function Shop({ game }: { game: GameState }) {
                 <div className="truncate">{offer.name}</div>
                 <div><VariantTag v={offer.variant} /> · {offer.rarity}</div>
               </div>
-              <Button size="sm" disabled={game.credits < offer.price} onClick={() => commit(buyOffer(getGame(), offer.id))}>
-                {offer.price}
-              </Button>
-            </div>
+              <span className="rounded-sm bg-steel px-3 py-2 text-sm font-medium text-ink">{offer.price}</span>
+            </button>
           );
         })}
       </div>
@@ -432,9 +476,11 @@ function ShardShop({ game }: { game: GameState }) {
         <Button disabled={game.shards < 25 || (game.builds.length + game.fusionBuilds.length) === 0} onClick={() => commit(buyShardPack(getGame(), "instant"))}>
           Finish all builds · 25 shards
         </Button>
-        <Button disabled={game.shards < slotCost} onClick={() => commit(buyUpgrade(getGame(), "slots"))}>
-          + Build station · {slotCost} shards
-        </Button>
+        {game.upgrades.slots < 3 && (
+          <Button disabled={game.shards < slotCost} onClick={() => commit(buyUpgrade(getGame(), "slots"))}>
+            + Build station · {slotCost} shards
+          </Button>
+        )}
         <Button disabled={game.shards < fusionCost} onClick={() => commit(buyFusionSlots(getGame()))}>
           + Fusion chamber · {fusionCost} shards
         </Button>
