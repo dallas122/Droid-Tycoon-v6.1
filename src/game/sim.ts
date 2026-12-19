@@ -67,14 +67,15 @@ function markSeen(s: GameState, type: TypeId, name: string, variant: Variant) {
   if (!s.seen[key].includes(variant)) s.seen[key].push(variant);
 }
 
-function addDroid(s: GameState, type: TypeId, variant: Variant, name?: string, iconic = false, boost?: string) {
-  const def = findDroidDef(type, variant);
+function addDroid(s: GameState, type: TypeId, variant: Variant, name?: string, iconic = false, boost?: string, rarity?: Rarity) {
+  const named = name ? findByName(name) : undefined;
+  const def = named ?? findDroidDef(type, variant);
   const d: Droid = {
     id: `d${s.serial++}`,
     name: name ?? def?.name ?? "Frame",
     type,
     variant,
-    rarity: def?.rarity ?? "common",
+    rarity: rarity ?? named?.rarity ?? def?.rarity ?? "common",
     condition: 100,
     duty: "floor",
     jobId: null,
@@ -330,22 +331,23 @@ export function fuseDroids(prev: GameState, ids: [string, string, string]): Game
     resultName = base.name;
     resultType = base.type;
     resultVariant = nextV;
-    resultRarity = def?.rarity ?? base.rarity;
+    resultRarity = base.rarity || findByName(base.name)?.rarity || "common";
     resultOutput = def?.output ?? Math.floor((findByName(base.name)?.output ?? 5) * variantMult(nextV));
   }
   // 3. Same rarity → random next rarity
   else {
-    const rarities = droids.map((d) => d.rarity);
+    const rarities = droids.map((d) => d.rarity || findByName(d.name)?.rarity || "common");
     if (new Set(rarities).size !== 1) return prev;
     const next = nextRarity(rarities[0]);
     if (!next) return prev;
     const pool = ALL_DROIDS.filter((d) => d.rarity === next && !d.fusionOnly);
     if (!pool.length) return prev;
     const def = pool[Math.floor(rand(s) * pool.length)]!;
+    const sharedVariant = new Set(droids.map((d) => d.variant)).size === 1;
     resultName = def.name;
     resultType = def.type;
-    resultVariant = def.variant;
-    resultRarity = def.rarity;
+    resultVariant = sharedVariant ? droids[0].variant : 1;
+    resultRarity = next;
     resultOutput = def.output;
   }
 
@@ -547,12 +549,12 @@ export function step(prev: GameState, dt: number): GameState {
   // builds
   for (const b of s.builds) {
     b.left = Math.max(0, b.left - dt);
-    if (b.left <= 0) addDroid(s, b.type, b.variant, b.name);
+    if (b.left <= 0) addDroid(s, b.type, b.variant, b.name, false, undefined, b.rarity);
   }
   s.builds = s.builds.filter((b) => b.left > 0);
   for (const b of s.fusionBuilds) {
     b.left = Math.max(0, b.left - dt);
-    if (b.left <= 0) addDroid(s, b.type, b.variant, b.name);
+    if (b.left <= 0) addDroid(s, b.type, b.variant, b.name, false, undefined, b.rarity);
   }
   s.fusionBuilds = s.fusionBuilds.filter((b) => b.left > 0);
   // jobs
@@ -634,7 +636,7 @@ export function applyOffline(prev: GameState, seconds: number): GameState {
   for (const b of s.builds) {
     b.left = Math.max(0, b.left - capped);
     if (b.left <= 0) {
-      addDroid(s, b.type, b.variant, b.name);
+      addDroid(s, b.type, b.variant, b.name, false, undefined, b.rarity);
       built++;
     }
   }
@@ -642,7 +644,7 @@ export function applyOffline(prev: GameState, seconds: number): GameState {
   for (const b of s.fusionBuilds) {
     b.left = Math.max(0, b.left - capped);
     if (b.left <= 0) {
-      addDroid(s, b.type, b.variant, b.name);
+      addDroid(s, b.type, b.variant, b.name, false, undefined, b.rarity);
       built++;
     }
   }

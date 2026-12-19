@@ -8,7 +8,7 @@ import {
   sellDroid, scrapStorage, startBuild, superRebirth, tapAction, startMiniGame, rotateShop,
 } from "@/game/sim";
 import { bootGame, commit, getGame, hardReset, startLoop, subscribe } from "@/game/store";
-import type { GameState, TypeId } from "@/game/types";
+import type { GameState, TypeId, Rarity } from "@/game/types";
 
 const VARIANT_COLORS: Record<number, string> = {
   1: "#6b7280",
@@ -96,12 +96,15 @@ export function GameApp() {
 
   return (
     <div className="fixed inset-0 flex flex-col overflow-hidden bg-ink text-paper" style={{ touchAction: tab === "shop" ? "none" : "auto", overscrollBehavior: "none" }}>
-      <header className="flex items-center justify-between border-b border-line px-4 py-3" style={{ paddingTop: "calc(0.75rem + env(safe-area-inset-top))" }}>
+      <header className="relative z-50 flex items-center justify-between border-b border-line bg-ink px-4 py-3" style={{ paddingTop: "calc(0.75rem + env(safe-area-inset-top))" }}>
         <span className="font-display text-lg">{game.company}</span>
-        <span className="tabular text-sm">{Math.floor(game.credits)} · {game.shards}</span>
+        <span className="flex items-center gap-2">
+          <span className="rounded-full bg-brass px-4 py-2 text-lg font-bold text-ink shadow-lg">{Math.floor(game.credits)} cr</span>
+          <span className="rounded-full bg-steel px-4 py-2 text-lg font-bold text-ink shadow-lg">{game.shards} sh</span>
+        </span>
       </header>
       {game.offlineEarned > 0 && (
-        <div className="absolute left-1/2 top-28 z-40 -translate-x-1/2 rounded-sm bg-steel px-4 py-2 text-sm text-ink">
+        <div className="absolute left-1/2 z-40 -translate-x-1/2 rounded-sm bg-steel px-4 py-2 text-sm text-ink" style={{ top: "calc(5.5rem + env(safe-area-inset-top))" }}>
           Offline: +{game.offlineEarned} credits{(game.offlineBuilt ?? 0) > 0 ? ` · ${game.offlineBuilt} built` : ""}
           <button className="ml-2 text-xs underline" onClick={() => commit(clearOfflineNotice(getGame()))}>ok</button>
         </div>
@@ -134,7 +137,7 @@ export function GameApp() {
         </div>
       )}
       {toast && (
-        <div className="fixed left-4 right-4 top-16 z-50 rounded-sm bg-brass px-4 py-3 text-center text-sm font-medium text-ink shadow-lg">
+        <div className="fixed left-4 right-4 z-40 rounded-sm bg-brass px-4 py-3 text-center text-sm font-medium text-ink shadow-lg" style={{ top: "calc(5.5rem + env(safe-area-inset-top))" }}>
           {toast}
         </div>
       )}
@@ -509,12 +512,13 @@ function Fuse({ game }: { game: GameState }) {
   const selected = slots.map((id) => game.droids.find((d) => d.id === id)).filter(Boolean);
   const names = selected.map((d) => d!.name);
   const recipe = names.length === 3 ? findRecipe(names) : null;
+  const rarityOf = (d: { rarity?: string; name: string }) => d.rarity || findByName(d.name)?.rarity || "common";
   const sameNameVariant = selected.length === 3
     && new Set(names).size === 1
     && new Set(selected.map((d) => d!.variant)).size === 1
     && selected[0]!.variant < 7;
-  const sameRarity = selected.length === 3 && new Set(selected.map((d) => d!.rarity)).size === 1;
-  const nextR = sameRarity && !recipe && !sameNameVariant ? nextRarity(selected[0]!.rarity) : null;
+  const sameRarity = selected.length === 3 && new Set(selected.map((d) => rarityOf(d!))).size === 1;
+  const nextR = sameRarity && !recipe && !sameNameVariant ? nextRarity(rarityOf(selected[0]!) as Rarity) : null;
   const canFuse = (recipe || sameNameVariant || nextR) && game.fusionBuilds.length < (game.upgrades.fusionSlots ?? 1);
   const cost = selected.reduce((sum, d) => sum + (findDroidDef(d!.type, d!.variant)?.price ?? 0), 0);
 
