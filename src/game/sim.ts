@@ -591,7 +591,7 @@ export function step(prev: GameState, dt: number): GameState {
     maybeStartEvent(s, dt);
   }
   // keep feeding the bottom of the belt
-  while (s.shop.offers.length < 18) addShopOffer(s);
+  while (s.shop.offers.length < 12) addShopOffer(s);
   if (!s.rebirthNeed || s.rebirthNeed.length === 0) rollRebirthNeed(s);
   if (!s.shop.iconic || Date.now() >= (s.shop.iconicUntil ?? 0)) {
     rollIconic(s);
@@ -733,6 +733,6 @@ export function rotateShop(prev: GameState): GameState {
   if (!s.shop.offers.length) return prev;
   s.shop.offers.shift();
   addShopOffer(s);
-  while (s.shop.offers.length < 18) addShopOffer(s);
+  while (s.shop.offers.length < 12) addShopOffer(s);
   return s;
 }
