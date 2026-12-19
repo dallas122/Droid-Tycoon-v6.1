@@ -502,6 +502,8 @@ export function reforge(prev: GameState): GameState {
   s.seen = prev.seen ?? {};
   s.tapLevel = 0;
   s.seenIntro = true;
+  s.droids = structuredClone(prev.droids).map((d) => ({ ...d, duty: "floor", jobId: null }));
+  s.storage = structuredClone(prev.storage);
   return s;
 }
 
