@@ -218,11 +218,11 @@ export function findByName(name: string): DroidDef | undefined {
 }
 
 export const SHOP_ODDS: Record<Rarity, number> = {
-  common: 0.54,
+  common: 0.56,
   uncommon: 0.23,
   rare: 0.12,
   epic: 0.08,
-  legendary: 0.03,
+  legendary: 0.01,
   iconic: 0,
 };
 

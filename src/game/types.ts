@@ -39,6 +39,7 @@ export type GameState = {
   tutorialDone?: boolean;
   credits: number;
   shards: number;
+  chips: number;
   archive: number;
   lastRebirthAt?: number;
   rebirth: number;
@@ -52,6 +53,7 @@ export type GameState = {
   fusionBuilds: { type: TypeId; variant: Variant; rarity: Rarity; name: string; left: number; total: number }[];
   rebirthNeed: { name: string; variant: number }[];
   upgrades: { tap: number; money: number; shop: number; slots: number; fusionSlots: number };
+  unlockedRecipes?: string[];
   tapLevel: number;
   critLevel?: number;
   critMultLevel?: number;
@@ -62,7 +64,7 @@ export type GameState = {
   combo: number;
   comboTimer: number;
   milestones: string[];
-  event: { kind: "credits" | "shop" | "build" | "shards"; left: number; multiplier: number } | null;
+  event: { kind: "credits" | "shop" | "build" | "shards" | "chips"; left: number; multiplier: number } | null;
   challenge: { text: string; progress: number; goal: number; done: boolean };
   comeBack: number;
   offlineEarned: number;

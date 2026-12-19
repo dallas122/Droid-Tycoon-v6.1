@@ -43,6 +43,15 @@
     overscroll-behavior: none;
     background: #0c1020;
     color: var(--color-paper);
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  button,
+  a {
+    -webkit-tap-highlight-color: transparent;
   }
 
   body {

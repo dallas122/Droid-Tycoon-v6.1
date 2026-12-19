@@ -1,7 +1,7 @@
 import type { GameState, TypeId, Variant, Rarity, Droid, StoredDroid } from "./types";
-import { ALL_DROIDS, ICONIC_DROIDS, findDroidDef, findByName, findRecipe, nextRarity, SHOP_ODDS, SHOP_OFFERS, rarityBuildTime, variantMult, VARIANT_LABELS } from "./catalog";
+import { ALL_DROIDS, ICONIC_DROIDS, findDroidDef, findByName, findRecipe, nextRarity, SHOP_ODDS, SHOP_OFFERS, rarityBuildTime, variantMult, VARIANT_LABELS, FUSION_RECIPES, FUSION_ONLY } from "./catalog";
 
-export function createGame(seed: number, company = "Helix Yard"): GameState {
+export function createGame(seed: number, company = "Droid Tycoon"): GameState {
   const s: GameState = {
     version: 5,
     company,
@@ -12,6 +12,7 @@ export function createGame(seed: number, company = "Helix Yard"): GameState {
     tutorialDone: false,
     credits: 120,
     shards: 0,
+    chips: 0,
     archive: 0,
     rebirth: 0,
     tick: 0,
@@ -23,6 +24,7 @@ export function createGame(seed: number, company = "Helix Yard"): GameState {
     builds: [],
     fusionBuilds: [],
     upgrades: { tap: 0, money: 0, shop: 0, slots: 1, fusionSlots: 1 },
+    unlockedRecipes: [],
     tapLevel: 0,
     critLevel: 0,
     critMultLevel: 0,
@@ -54,6 +56,11 @@ export function createGame(seed: number, company = "Helix Yard"): GameState {
   rollRebirthNeed(s);
   fillShop(s);
   return s;
+}
+
+export const FREE_SHARDS = false;
+function shardCost(n: number) {
+  return FREE_SHARDS ? 0 : n;
 }
 
 function rand(s: GameState) {
@@ -95,8 +102,9 @@ export function lineRates(s: GameState) {
     if (d.boost === "double_credits" || d.boost === "credits") out *= 2;
     c += out;
   }
-  c *= 1 + (s.upgrades?.money ?? 0) * 0.06;
+  c *= 1 + (s.upgrades?.money ?? 0) * 0.03;
   c *= 1 + (s.archive ?? 0) * 0.04;
+  c *= 1 + (s.rebirth ?? 0) * 0.25;
   if (s.event?.kind === "credits") c *= s.event.multiplier;
   return c;
 }
@@ -108,7 +116,7 @@ function rollIconic(s: GameState) {
     type: ic.type,
     variant: 1,
     rarity: "iconic",
-    price: ic.shardPrice ?? 200,
+    price: 200,
     name: ic.name,
     iconic: true,
     boost: ic.boost,
@@ -121,6 +129,14 @@ function addShopOffer(s: GameState) {
   let rarity: Rarity = "common";
   let acc = 0;
   const odds = { ...SHOP_ODDS };
+  const shopLv = Math.min(5, s.upgrades?.shop ?? 0);
+  if (shopLv > 0) {
+    odds.uncommon = 0.23 + shopLv * 0.006;
+    odds.rare = 0.12 + shopLv * 0.004;
+    odds.epic = 0.08 + shopLv * 0.004;
+    odds.legendary = 0.01 + shopLv * 0.005;
+    odds.common = Math.max(0.3, 1 - odds.uncommon - odds.rare - odds.epic - odds.legendary);
+  }
   if (s.event?.kind === "shop") {
     odds.rare *= 1.6;
     odds.epic *= 1.8;
@@ -173,27 +189,28 @@ function addShopOffer(s: GameState) {
     }
   }
   const added = s.shop.offers[s.shop.offers.length - 1];
-  if (matches(added)) {
+  if (matches(added) && s.rebirthAlerts) {
     s.rebirthPing = `${added!.name} ${VARIANT_LABELS[added!.variant] ?? ""}|${Date.now()}|${s.serial}`;
   }
 }
 
 
-function fillShop(s: GameState) {
-  while (s.shop.offers.length < 12) addShopOffer(s);
+function fillShop(s: GameState, keep = 8) {
+  while (s.shop.offers.length < keep) addShopOffer(s);
+  while (s.shop.offers.length > keep) s.shop.offers.pop();
   const hit = s.shop.offers.find((o) => s.rebirthNeed.some((n) => {
     const need = typeof n === "string" ? { name: n, variant: 1 } : n;
     return need.name === o.name && (o.variant ?? 1) >= (need.variant ?? 1);
   }));
-  if (hit) s.rebirthPing = `${hit.name} ${VARIANT_LABELS[hit.variant] ?? ""}|${Date.now()}`.trim();
+  if (hit && s.rebirthAlerts) s.rebirthPing = `${hit.name} ${VARIANT_LABELS[hit.variant] ?? ""}|${Date.now()}`.trim();
 }
 
 export function buyOffer(prev: GameState, offerId: string): GameState {
   const s = structuredClone(prev);
   if (s.shop.iconic && s.shop.iconic.id === offerId) {
     const offer = s.shop.iconic;
-    if (s.shards < offer.price) return prev;
-    s.shards -= offer.price;
+    if (s.shards < shardCost(offer.price)) return prev;
+    s.shards -= shardCost(offer.price);
     addDroid(s, offer.type, offer.variant, undefined, true, offer.boost);
     s.shop.iconic = null;
     return s;
@@ -204,7 +221,7 @@ export function buyOffer(prev: GameState, offerId: string): GameState {
   s.credits -= offer.price;
   s.storage.push({ ...offer, boughtAt: Date.now() });
   s.shop.offers = s.shop.offers.filter((o) => o.id !== offerId);
-  fillShop(s);
+  addShopOffer(s);
   return s;
 }
 
@@ -216,7 +233,7 @@ export function startBuild(prev: GameState, storageId: string, station: number):
   if (s.builds.length >= maxSlots) return prev;
   const baseOut = ALL_DROIDS.find((d) => d.name === item.name)?.output ?? findDroidDef(item.type, 1)?.output ?? 5;
   const total = rarityBuildTime(item.rarity, item.variant, baseOut);
-  let speed = 1;
+  let speed = 1 + (s.rebirth ?? 0) * 0.25;
   if (s.event?.kind === "build") speed *= s.event.multiplier;
   for (const d of s.droids) {
     if (d.boost === "double_building_speed" || d.boost === "build_speed") speed *= 2;
@@ -259,28 +276,54 @@ export function tapAction(prev: GameState): GameState {
   const base = 1 + Math.floor(s.droids.length * 0.15);
   const bonus = s.tapLevel * 3;
   const amount = (base + bonus) * (s.droids.some((d) => d.boost === "double_tap_power") ? 2 : 1);
-  const critChance = Math.min(0.5, (s.critLevel ?? 0) * 0.04) * (s.droids.some((d) => d.boost === "doubles_critical_chance") ? 2 : 1);
-  const isCrit = rand(s) < critChance;
-  const critMult = 3 + (s.critMultLevel ?? 0);
+  const critChance = Math.min(1, (s.critLevel ?? 0) * 0.05) * (s.droids.some((d) => d.boost === "doubles_critical_chance") ? 2 : 1);
+  const isCrit = rand(s) < Math.min(1, critChance);
+  const critMult = 1 + (s.critMultLevel ?? 0) * 0.4;
   const finalAmount = isCrit ? amount * critMult : amount;
   s.credits += finalAmount;
   s.combo = Math.min(20, (s.combo || 0) + 1);
   s.comboTimer = 2.5;
   // also speed up any active builds
-  const gain = 2.2 + s.tapLevel * 0.5;
+  const gain = (2.2 + s.tapLevel * 0.5) * (isCrit ? critMult * 0.5 : 1);
   for (const b of s.builds) b.left = Math.max(0, b.left - gain);
   for (const b of s.fusionBuilds) b.left = Math.max(0, b.left - gain * 0.75);
   const buildNote = (s.builds.length + s.fusionBuilds.length) > 0 ? " +build" : "";
   let shardNote = "";
   if (s.event?.kind === "shards") {
     s.eventTaps = (s.eventTaps ?? 0) + 1;
-    if (s.eventTaps >= 10) {
+    if (s.eventTaps >= 20) {
       s.shards += 1;
       s.eventTaps = 0;
       shardNote = " +shard";
     }
   }
+  if (s.event?.kind === "chips") {
+    s.eventTaps = (s.eventTaps ?? 0) + 1;
+    if (s.eventTaps >= 10) {
+      s.chips = (s.chips ?? 0) + 1;
+      s.eventTaps = 0;
+      shardNote = " +chip";
+    }
+  }
   s.feedback.push({ text: (isCrit ? "CRIT +" : "+") + finalAmount + buildNote + shardNote, amount: finalAmount, at: Date.now(), crit: isCrit });
+  return s;
+}
+
+export function chipCost(variant: number, rarity: string) {
+  const rarityMult: Record<string, number> = { common: 1, uncommon: 3, rare: 6, epic: 12, legendary: 25 };
+  return 25 * variant * (rarityMult[rarity] ?? 1);
+}
+
+export function upgradeDroid(prev: GameState, id: string): GameState {
+  const s = structuredClone(prev);
+  const d = s.droids.find((x) => x.id === id);
+  if (!d || d.iconic || d.variant >= 7) return prev;
+  const cost = chipCost(d.variant, d.rarity);
+  if ((s.chips ?? 0) < cost) return prev;
+  s.chips -= cost;
+  d.variant = (d.variant + 1) as Variant;
+  markSeen(s, d.type, d.name, d.variant);
+  s.feedback.push({ text: `${d.name} → ${VARIANT_LABELS[d.variant]}`, amount: cost, at: Date.now() });
   return s;
 }
 
@@ -303,7 +346,9 @@ export function fuseDroids(prev: GameState, ids: [string, string, string]): Game
   if (s.fusionBuilds.length >= maxF) return prev;
 
   const names = droids.map((d) => d.name);
-  const recipeResult = findRecipe(names);
+  const recipeResult = (s.unlockedRecipes ?? []).length
+    ? (findRecipe(names) && (s.unlockedRecipes ?? []).includes(findRecipe(names)!) ? findRecipe(names) : null)
+    : null;
   const cost = droids.reduce((sum, d) => sum + (findDroidDef(d.type, d.variant)?.price ?? findByName(d.name)?.price ?? 0), 0);
 
   let resultName = "";
@@ -357,14 +402,14 @@ export function fuseDroids(prev: GameState, ids: [string, string, string]): Game
     s.droids = s.droids.filter((d) => d.id !== id);
   }
   const total = rarityBuildTime(resultRarity, resultVariant, resultOutput) * 0.6;
-  const fusionSpeed = s.droids.some((d) => d.boost === "double_fusion_building_speed") ? 2 : 1;
+  const fusionSpeed = (s.droids.some((d) => d.boost === "double_fusion_building_speed") ? 2 : 1) * (1 + (s.rebirth ?? 0) * 0.25);
   s.fusionBuilds.push({
     type: resultType,
     variant: resultVariant,
     rarity: resultRarity,
     name: resultName,
-    left: total,
-    total,
+    left: total / fusionSpeed,
+    total: total / fusionSpeed,
   });
   return s;
 }
@@ -382,10 +427,36 @@ export function buyTapLevel(prev: GameState): GameState {
 
 export function buyFusionSlots(prev: GameState): GameState {
   const s = structuredClone(prev);
-  const cost = 20 + (s.upgrades.fusionSlots ?? 1) * 14;
+  const slots = s.upgrades.fusionSlots ?? 1;
+  if (slots >= 3) return prev;
+  const cost = slots === 1 ? 300 : 500;
   if (s.shards < cost) return prev;
   s.shards -= cost;
-  s.upgrades.fusionSlots = (s.upgrades.fusionSlots ?? 1) + 1;
+  s.upgrades.fusionSlots = slots + 1;
+  return s;
+}
+
+const RECIPE_ORDER = ["common", "uncommon", "rare", "epic", "legendary"] as const;
+const RECIPE_COST: Record<string, number> = { common: 25, uncommon: 55, rare: 95, epic: 150, legendary: 250 };
+
+export function nextRecipeOffer(s: GameState) {
+  const owned = new Set(s.unlockedRecipes ?? []);
+  for (const rarity of RECIPE_ORDER) {
+    const next = FUSION_RECIPES.find((r) => !owned.has(r.result) && (FUSION_ONLY.find((d) => d.name === r.result)?.rarity === rarity));
+    if (next) {
+      const cost = 25;
+      return { ...next, rarity, cost };
+    }
+  }
+  return null;
+}
+
+export function buyRecipe(prev: GameState): GameState {
+  const s = structuredClone(prev);
+  const offer = nextRecipeOffer(s);
+  if (!offer || s.shards < offer.cost) return prev;
+  s.shards -= offer.cost;
+  s.unlockedRecipes = [...(s.unlockedRecipes ?? []), offer.result];
   return s;
 }
 
@@ -393,18 +464,36 @@ export function buyUpgrade(prev: GameState, kind: "tap" | "money" | "shop" | "sl
   const s = structuredClone(prev);
   const level = s.upgrades[kind] ?? 0;
   if (kind === "slots" && level >= 3) return prev;
-  const cost = 12 + level * 12;
+  if (kind === "shop" && level >= 5) return prev;
+  const cost = kind === "money"
+    ? Math.floor(50 * Math.pow(1.25, level))
+    : kind === "shop"
+      ? Math.floor(75 * Math.pow(1.55, level))
+      : 12 + level * 12;
   if (s.shards < cost) return prev;
   s.shards -= cost;
   s.upgrades[kind] = level + 1;
   return s;
 }
 
+export function buyRebirthAlerts(prev: GameState): GameState {
+  const s = structuredClone(prev);
+  if (s.rebirthAlerts) return prev;
+  if (s.shards < 125) return prev;
+  s.shards -= 125;
+  s.rebirthAlerts = true;
+  return s;
+}
+
+function utcDay(offsetMs = 0) {
+  return new Date(Date.now() + offsetMs).toISOString().slice(0, 10);
+}
+
 export function claimDaily(prev: GameState): GameState {
   const s = structuredClone(prev);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = utcDay();
   if (s.daily.day === today && s.daily.done) return prev;
-  const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+  const yesterday = utcDay(-86400000);
   if (s.daily.day === yesterday) {
     s.daily.streak = Math.min(30, s.daily.streak + 1);
   } else if (s.daily.day !== today) {
@@ -468,13 +557,41 @@ function rollRebirthNeed(s: GameState) {
   const band = Math.min(Math.floor(s.rebirth / 3), patterns.length - 1);
   const step = patterns[band];
   const inBand = s.rebirth % 3;
-  const variant = Math.min(7, 1 + inBand + Math.floor(s.rebirth / 12));
+  const phase = band % 3;
   const need: { name: string; variant: number }[] = [];
-  for (const rar of step) {
+  const legendaryStart = (patterns.length - 1) * 3;
+  if (s.rebirth >= legendaryStart) {
+    const stepUp = s.rebirth - legendaryStart;
+    if (stepUp < 7) {
+      const variant = stepUp + 1;
+      for (let i = 0; i < 3; i++) {
+        const pool = ALL_DROIDS.filter((d) => d.rarity === "legendary" && !need.some((n) => n.name === d.name));
+        if (!pool.length) break;
+        const def = pool[Math.floor(rand(s) * pool.length)]!;
+        need.push({ name: def.name, variant });
+      }
+    } else {
+      for (let i = 0; i < 3; i++) {
+        const pool = ALL_DROIDS.filter((d) => !need.some((n) => n.name === d.name));
+        if (!pool.length) break;
+        const def = pool[Math.floor(rand(s) * pool.length)]!;
+        need.push({ name: def.name, variant: 7 });
+      }
+    }
+    s.rebirthNeed = need;
+    s.notifiedRebirth = false;
+    return;
+  }
+  for (let i = 0; i < step.length; i++) {
+    const rar = step[i]!;
     const pool = ALL_DROIDS.filter((d) => d.rarity === rar && !need.some((n) => n.name === d.name));
     if (!pool.length) continue;
     const def = pool[Math.floor(rand(s) * pool.length)]!;
-    need.push({ name: def.name, variant });
+    let variant = 1;
+    if (phase === 0) variant = 1 + inBand;
+    else if (phase === 1) variant = i < 2 ? 4 : 1;
+    else variant = i === 0 ? 5 : 1;
+    need.push({ name: def.name, variant: Math.min(7, variant) });
   }
   s.rebirthNeed = need;
   s.notifiedRebirth = false;
@@ -500,12 +617,14 @@ export function reforge(prev: GameState): GameState {
   s.rebirth = prev.rebirth + 1;
   rollRebirthNeed(s);
   s.maxDroids = (prev.maxDroids ?? 10) + 2;
-  s.shards = prev.shards + 6 + prev.rebirth * 2;
-  s.upgrades = { ...prev.upgrades, slots: s.rebirth >= 3 ? 3 : Math.min(prev.upgrades?.slots ?? 1, 3) };
+  s.shards = prev.shards + 3;
+  s.upgrades = { ...prev.upgrades, slots: s.rebirth >= 3 ? 3 : s.rebirth >= 1 ? 2 : 1 };
   s.seen = prev.seen ?? {};
   s.tapLevel = 0;
   s.seenIntro = true;
   s.tutorialDone = prev.tutorialDone !== false;
+  s.rebirthAlerts = prev.rebirthAlerts ?? false;
+  s.chips = prev.chips ?? 0;
   s.droids = structuredClone(prev.droids).map((d) => ({ ...d, duty: "floor", jobId: null }));
   s.storage = structuredClone(prev.storage);
   return s;
@@ -524,6 +643,8 @@ export function superRebirth(prev: GameState): GameState {
   s.seen = prev.seen ?? {};
   s.seenIntro = true;
   s.tutorialDone = prev.tutorialDone !== false;
+  s.rebirthAlerts = prev.rebirthAlerts ?? false;
+  s.chips = prev.chips ?? 0;
   return s;
 }
 
@@ -531,7 +652,7 @@ function maybeStartEvent(s: GameState, dt: number) {
   if (s.event) return;
   s.eventCooldown = (s.eventCooldown ?? 600) - dt;
   if (s.eventCooldown > 0) return;
-  const kinds: Array<"credits" | "shop" | "build" | "shards"> = ["credits", "shop", "build", "shards"];
+  const kinds: Array<"credits" | "shop" | "build" | "shards" | "chips"> = ["credits", "shop", "build", "shards", "chips"];
   const kind = kinds[Math.floor(rand(s) * kinds.length)]!;
   const mult = kind === "credits" ? 1.8 : kind === "shop" ? 1 : kind === "build" ? 1.6 : 1;
   s.event = { kind, left: 50 + Math.floor(rand(s) * 40), multiplier: mult };
@@ -579,6 +700,8 @@ export function step(prev: GameState, dt: number): GameState {
     m.left = Math.max(0, m.left - dt);
     if (m.left <= 0) {
       s.credits += m.reward;
+      const chips = 2 + Math.floor(rand(s) * 4);
+      s.chips = (s.chips ?? 0) + chips;
       if (m.role === "astro" && rand(s) < 0.4) s.shards += 1;
       for (const id of m.assigned) {
         const d = s.droids.find((x) => x.id === id);
@@ -597,7 +720,10 @@ export function step(prev: GameState, dt: number): GameState {
   } else {
     maybeStartEvent(s, dt);
   }
-  // keep feeding the bottom of the belt
+  // daily resets at midnight UTC, not on tab changes
+  if (s.daily?.done && s.daily.day !== utcDay()) {
+    s.daily.done = false;
+  }
   while (s.shop.offers.length < 12) addShopOffer(s);
   if (!s.rebirthNeed || s.rebirthNeed.length === 0) rollRebirthNeed(s);
   if (!s.shop.iconic || Date.now() >= (s.shop.iconicUntil ?? 0)) {
@@ -663,22 +789,22 @@ export function clearOfflineNotice(prev: GameState): GameState {
 
 export function buyShardPack(prev: GameState, kind: "credits_s" | "credits_m" | "credits_l" | "instant" | "offline"): GameState {
   const s = structuredClone(prev);
-  if (kind === "credits_s" && s.shards >= 12) {
-    s.shards -= 12;
+  if (kind === "credits_s") {
+    s.shards -= 15;
     s.credits += 500 + s.rebirth * 100;
-  } else if (kind === "credits_m" && s.shards >= 35) {
-    s.shards -= 35;
+  } else if (kind === "credits_m") {
+    s.shards -= 50;
     s.credits += 2500 + s.rebirth * 400;
-  } else if (kind === "credits_l" && s.shards >= 90) {
-    s.shards -= 90;
+  } else if (kind === "credits_l") {
+    s.shards -= 300;
     s.credits += 12000 + s.rebirth * 1500;
-  } else if (kind === "instant" && s.shards >= 25) {
+  } else if (kind === "instant") {
     if (s.builds.length === 0 && s.fusionBuilds.length === 0) return prev;
-    s.shards -= 25;
+    s.shards -= 800;
     for (const b of s.builds) b.left = 0;
     for (const b of s.fusionBuilds) b.left = 0;
-  } else if (kind === "offline" && s.shards >= 50) {
-    s.shards -= 50;
+  } else if (kind === "offline") {
+    s.shards -= shardCost(50);
     s.offlineCap = (s.offlineCap ?? 21600) + 3600;
   } else {
     return prev;
@@ -689,8 +815,8 @@ export function buyShardPack(prev: GameState, kind: "credits_s" | "credits_m" | 
 export function buyCritLevel(prev: GameState): GameState {
   const s = structuredClone(prev);
   const level = s.critLevel ?? 0;
-  const cost = 15 + level * 10;
-  if (s.shards < cost || level >= 12) return prev;
+  const cost = Math.floor(25 * Math.pow(1.45, level));
+  if (level >= 20) return prev;
   s.shards -= cost;
   s.critLevel = level + 1;
   return s;
@@ -699,8 +825,8 @@ export function buyCritLevel(prev: GameState): GameState {
 export function buyCritMultLevel(prev: GameState): GameState {
   const s = structuredClone(prev);
   const level = s.critMultLevel ?? 0;
-  const cost = 10 + level * 6;
-  if (s.shards < cost || level >= 7) return prev;
+  const cost = Math.floor(45 * Math.pow(1.65, level));
+  if (level >= 10) return prev;
   s.shards -= cost;
   s.critMultLevel = level + 1;
   return s;

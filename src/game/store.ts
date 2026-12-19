@@ -37,8 +37,8 @@ export function bootGame() {
         if (loaded.daily.cycle === undefined) loaded.daily.cycle = 0;
         if (loaded.notifiedRebirth === undefined) loaded.notifiedRebirth = false;
         if (loaded.notifiedIconic === undefined) loaded.notifiedIconic = false;
-        if (loaded.offlineEarned === undefined) loaded.offlineEarned = 0;
-        if (loaded.eventCooldown === undefined) loaded.eventCooldown = 600;
+        if (loaded.chips === undefined) loaded.chips = 0;
+        if (!loaded.unlockedRecipes) loaded.unlockedRecipes = [];
         const away = Math.max(0, (Date.now() - (loaded.lastWall || Date.now())) / 1000);
         state = applyOffline(loaded as GameState, away);
       }
