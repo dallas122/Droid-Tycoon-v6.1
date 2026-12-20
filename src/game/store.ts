@@ -35,7 +35,43 @@ function idbSave(data: string) {
   }).catch(() => {});
 }
 
-function persist() {
+async function prefsPlugin() {
+  try {
+    const core = "@capacitor/core";
+    const prefs = "@capacitor/preferences";
+    const { Capacitor } = await import(/* @vite-ignore */ core);
+    if (!Capacitor.isNativePlatform()) return null;
+    const { Preferences } = await import(/* @vite-ignore */ prefs);
+    return Preferences;
+  } catch {
+    return null;
+  }
+}
+
+async function prefsLoad(): Promise<string | null> {
+  const p = await prefsPlugin();
+  if (!p) return null;
+  try {
+    const { value } = await p.get({ key: KEY });
+    return value;
+  } catch {
+    return null;
+  }
+}
+
+async function prefsSave(data: string) {
+  const p = await prefsPlugin();
+  if (!p) return;
+  try { await p.set({ key: KEY, value: data }); } catch {}
+}
+
+async function prefsClear() {
+  const p = await prefsPlugin();
+  if (!p) return;
+  try { await p.remove({ key: KEY }); } catch {}
+}
+
+function persist(force = false) {
   state.lastWall = Date.now();
   const data = JSON.stringify(state);
   const saver = (window as Window & { droidSave?: { save: (data: string) => void } }).droidSave;
@@ -44,7 +80,12 @@ function persist() {
     return data;
   }
   try { localStorage.setItem(KEY, data); } catch {}
-  idbSave(data);
+  const now = Date.now();
+  if (force || now - lastDisk > 2000) {
+    lastDisk = now;
+    idbSave(data);
+    void prefsSave(data);
+  }
   return data;
 }
 
@@ -100,10 +141,12 @@ export async function bootGame() {
     });
     raw = injected || await saver.load().catch(() => null);
   } else {
+    const phoneSave = await prefsLoad();
     const dbSave = await idbLoad();
     let localSave: string | null = null;
     try { localSave = localStorage.getItem(KEY); } catch {}
-    raw = freshest([dbSave, localSave]);
+    raw = freshest([phoneSave, dbSave, localSave]);
+    console.log("[save] phone", !!phoneSave, "db", !!dbSave, "local", !!localSave);
   }
   try {
     if (raw) {
@@ -149,10 +192,10 @@ export async function bootGame() {
   listeners.forEach((fn) => fn());
   (window as Window & { __saveReady?: boolean }).__saveReady = true;
   persist(true);
-  window.addEventListener("pagehide", () => persist());
-  window.addEventListener("beforeunload", () => persist());
+  window.addEventListener("pagehide", () => persist(true));
+  window.addEventListener("beforeunload", () => persist(true));
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden) persist();
+    if (document.hidden) persist(true);
   });
 }
 
@@ -170,7 +213,8 @@ export function startLoop() {
 
 export function hardReset() {
   try { localStorage.removeItem(KEY); } catch {}
+  void prefsClear();
   state = createGame();
-  persist();
+  persist(true);
   listeners.forEach((fn) => fn());
 }
