@@ -7,7 +7,7 @@ import {
   claimDaily, clearOfflineNotice, completeTutorial, fuseDroids, reforge, reforgeRequirements,
   sellDroid, scrapStorage, startBuild, superRebirth, tapAction, startMiniGame, rotateShop, buyRecipe, nextRecipeOffer, upgradeDroid, chipCost, moveDroid, sortDroids, lineRates, buyMultiTap, buyAutoTap,
 } from "@/game/sim";
-import { bootGame, commit, getGame, hardReset, startLoop, subscribe } from "@/game/store";
+import { bootGame, commit, getGame, getSaveStatus, hardReset, startLoop, subscribe } from "@/game/store";
 import { enableNotifications, scheduleAlerts, clearAlerts } from "@/game/notify";
 import type { GameState, TypeId, Rarity } from "@/game/types";
 
@@ -113,7 +113,7 @@ export function GameApp() {
           <img src="/icon-only.png" alt="" className="h-7 w-7 rounded-sm object-cover" />
           Droid Tycoon
           <span className="ml-2 text-[10px] text-mute">
-            {(window as Window & { droidSave?: unknown }).droidSave ? "save on" : "SAVE OFF"}
+            {(window as Window & { droidSave?: unknown }).droidSave ? "saved" : getSaveStatus()}
           </span>
         </span>
         <span className="flex items-center gap-2">

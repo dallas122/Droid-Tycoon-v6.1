@@ -35,40 +35,79 @@ function idbSave(data: string) {
   }).catch(() => {});
 }
 
-async function prefsPlugin() {
+const FILE = "droid-save.json";
+let saveStatus = "starting";
+
+type CapWin = Window & {
+  Capacitor?: {
+    isNativePlatform?: () => boolean;
+    Plugins?: {
+      Preferences?: { get: (o: { key: string }) => Promise<{ value: string | null }>; set: (o: { key: string; value: string }) => Promise<void>; remove: (o: { key: string }) => Promise<void> };
+      Filesystem?: {
+        readFile: (o: { path: string; directory: string }) => Promise<{ data: string }>;
+        writeFile: (o: { path: string; data: string; directory: string; recursive?: boolean }) => Promise<void>;
+        deleteFile: (o: { path: string; directory: string }) => Promise<void>;
+      };
+    };
+  };
+};
+
+function native() {
+  const cap = (window as CapWin).Capacitor;
+  if (!cap?.isNativePlatform?.()) return null;
+  return cap.Plugins ?? null;
+}
+
+async function phoneLoad(): Promise<string | null> {
+  const plugins = native();
+  if (!plugins) return null;
   try {
-    const core = "@capacitor/core";
-    const prefs = "@capacitor/preferences";
-    const { Capacitor } = await import(/* @vite-ignore */ core);
-    if (!Capacitor.isNativePlatform()) return null;
-    const { Preferences } = await import(/* @vite-ignore */ prefs);
-    return Preferences;
-  } catch {
-    return null;
-  }
-}
-
-async function prefsLoad(): Promise<string | null> {
-  const p = await prefsPlugin();
-  if (!p) return null;
+    if (plugins.Filesystem) {
+      const file = await plugins.Filesystem.readFile({ path: FILE, directory: "DATA" });
+      if (file?.data) return file.data;
+    }
+  } catch {}
   try {
-    const { value } = await p.get({ key: KEY });
-    return value;
-  } catch {
-    return null;
+    if (plugins.Preferences) {
+      const got = await plugins.Preferences.get({ key: KEY });
+      if (got?.value) return got.value;
+    }
+  } catch {}
+  return null;
+}
+
+async function phoneSave(data: string) {
+  const plugins = native();
+  if (!plugins) {
+    saveStatus = "no phone store";
+    return false;
   }
+  let ok = false;
+  try {
+    if (plugins.Filesystem) {
+      await plugins.Filesystem.writeFile({ path: FILE, data, directory: "DATA", recursive: true });
+      ok = true;
+    }
+  } catch {}
+  try {
+    if (plugins.Preferences) {
+      await plugins.Preferences.set({ key: KEY, value: data });
+      ok = true;
+    }
+  } catch {}
+  saveStatus = ok ? "saved" : "save failed";
+  return ok;
 }
 
-async function prefsSave(data: string) {
-  const p = await prefsPlugin();
-  if (!p) return;
-  try { await p.set({ key: KEY, value: data }); } catch {}
+async function phoneClear() {
+  const plugins = native();
+  if (!plugins) return;
+  try { await plugins.Filesystem?.deleteFile({ path: FILE, directory: "DATA" }); } catch {}
+  try { await plugins.Preferences?.remove({ key: KEY }); } catch {}
 }
 
-async function prefsClear() {
-  const p = await prefsPlugin();
-  if (!p) return;
-  try { await p.remove({ key: KEY }); } catch {}
+export function getSaveStatus() {
+  return saveStatus;
 }
 
 function persist(force = false) {
@@ -76,15 +115,15 @@ function persist(force = false) {
   const data = JSON.stringify(state);
   const saver = (window as Window & { droidSave?: { save: (data: string) => void } }).droidSave;
   if (saver) {
-    try { saver.save(data); } catch {}
+    try { saver.save(data); saveStatus = "saved"; } catch { saveStatus = "save failed"; }
     return data;
   }
   try { localStorage.setItem(KEY, data); } catch {}
   const now = Date.now();
-  if (force || now - lastDisk > 2000) {
+  if (force || now - lastDisk > 1500) {
     lastDisk = now;
     idbSave(data);
-    void prefsSave(data);
+    void phoneSave(data);
   }
   return data;
 }
@@ -141,12 +180,12 @@ export async function bootGame() {
     });
     raw = injected || await saver.load().catch(() => null);
   } else {
-    const phoneSave = await prefsLoad();
+    const phoneSave = await phoneLoad();
     const dbSave = await idbLoad();
     let localSave: string | null = null;
     try { localSave = localStorage.getItem(KEY); } catch {}
     raw = freshest([phoneSave, dbSave, localSave]);
-    console.log("[save] phone", !!phoneSave, "db", !!dbSave, "local", !!localSave);
+    console.log("[save] phone", !!phoneSave, "db", !!dbSave, "local", !!localSave, "plugins", !!native());
   }
   try {
     if (raw) {
@@ -213,7 +252,7 @@ export function startLoop() {
 
 export function hardReset() {
   try { localStorage.removeItem(KEY); } catch {}
-  void prefsClear();
+  void phoneClear();
   state = createGame();
   persist(true);
   listeners.forEach((fn) => fn());
