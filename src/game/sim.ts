@@ -28,6 +28,10 @@ export function createGame(seed: number, company = "Droid Tycoon"): GameState {
     tapLevel: 0,
     critLevel: 0,
     critMultLevel: 0,
+    multiTap: false,
+    autoTapUntil: 0,
+    autoTapReady: 0,
+    autoAcc: 0,
     seen: {},
     daily: { day: "", done: false, streak: 0, cycle: 0 },
     jobs: [],
@@ -167,28 +171,12 @@ function addShopOffer(s: GameState) {
     name: def.name,
     seq: s.serial,
   });
-  const last = s.shop.offers[s.shop.offers.length - 1];
+  const added = s.shop.offers[s.shop.offers.length - 1];
   const matches = (o: { name?: string; variant?: number } | undefined) =>
     !!o && s.rebirthNeed.some((n) => {
       const need = typeof n === "string" ? { name: n, variant: 1 } : n;
       return need.name === o.name && (o.variant ?? 1) >= (need.variant ?? 1);
     });
-  if (s.rebirthNeed.length && rand(s) < 0.08) {
-    const needed = s.rebirthNeed[Math.floor(rand(s) * s.rebirthNeed.length)]!;
-    const needDef = ALL_DROIDS.find((d) => d.name === needed.name);
-    if (needDef) {
-      s.shop.offers[s.shop.offers.length - 1] = {
-        id: `o${s.serial++}`,
-        type: needDef.type,
-        variant: needed.variant as Variant,
-        rarity: needDef.rarity,
-        price: Math.floor(needDef.price * variantMult(needed.variant)),
-        name: needDef.name,
-        seq: s.serial,
-      };
-    }
-  }
-  const added = s.shop.offers[s.shop.offers.length - 1];
   if (matches(added) && s.rebirthAlerts) {
     s.rebirthPing = `${added!.name} ${VARIANT_LABELS[added!.variant] ?? ""}|${Date.now()}|${s.serial}`;
   }
@@ -211,7 +199,7 @@ export function buyOffer(prev: GameState, offerId: string): GameState {
     const offer = s.shop.iconic;
     if (s.shards < shardCost(offer.price)) return prev;
     s.shards -= shardCost(offer.price);
-    addDroid(s, offer.type, offer.variant, undefined, true, offer.boost);
+    addDroid(s, offer.type, offer.variant, offer.name, true, offer.boost);
     s.shop.iconic = null;
     return s;
   }
@@ -327,6 +315,34 @@ export function upgradeDroid(prev: GameState, id: string): GameState {
   return s;
 }
 
+export function moveDroid(prev: GameState, id: string, dir: -1 | 1): GameState {
+  const s = structuredClone(prev);
+  const i = s.droids.findIndex((d) => d.id === id);
+  if (i < 0) return prev;
+  const type = s.droids[i].type;
+  let j = i + dir;
+  while (j >= 0 && j < s.droids.length && s.droids[j].type !== type) j += dir;
+  if (j < 0 || j >= s.droids.length) return prev;
+  const tmp = s.droids[i];
+  s.droids[i] = s.droids[j];
+  s.droids[j] = tmp;
+  return s;
+}
+
+export function sortDroids(prev: GameState, by: "name" | "output" | "variant" | "rarity"): GameState {
+  const s = structuredClone(prev);
+  const rank: Record<string, number> = { common: 1, uncommon: 2, rare: 3, epic: 4, legendary: 5, iconic: 6 };
+  const out = (d: Droid) => (findByName(d.name)?.output ?? 2) * variantMult(d.variant);
+  s.droids.sort((a, b) => {
+    if (a.type !== b.type) return a.type.localeCompare(b.type);
+    if (by === "name") return a.name.localeCompare(b.name);
+    if (by === "variant") return b.variant - a.variant;
+    if (by === "rarity") return (rank[b.rarity] ?? 0) - (rank[a.rarity] ?? 0);
+    return out(b) - out(a);
+  });
+  return s;
+}
+
 export function sellDroid(prev: GameState, id: string): GameState {
   const s = structuredClone(prev);
   const d = s.droids.find((x) => x.id === id);
@@ -346,10 +362,8 @@ export function fuseDroids(prev: GameState, ids: [string, string, string]): Game
   if (s.fusionBuilds.length >= maxF) return prev;
 
   const names = droids.map((d) => d.name);
-  const recipeResult = (s.unlockedRecipes ?? []).length
-    ? (findRecipe(names) && (s.unlockedRecipes ?? []).includes(findRecipe(names)!) ? findRecipe(names) : null)
-    : null;
-  const cost = droids.reduce((sum, d) => sum + (findDroidDef(d.type, d.variant)?.price ?? findByName(d.name)?.price ?? 0), 0);
+  const recipeResult = findRecipe(names);
+  const cost = droids.reduce((sum, d) => sum + (findByName(d.name)?.price ?? findDroidDef(d.type, d.variant)?.price ?? 0), 0);
 
   let resultName = "";
   let resultType: TypeId = "battle";
@@ -361,11 +375,15 @@ export function fuseDroids(prev: GameState, ids: [string, string, string]): Game
   if (recipeResult) {
     const def = findByName(recipeResult);
     if (!def) return prev;
+    const shared = new Set(droids.map((d) => d.variant)).size === 1;
     resultName = def.name;
     resultType = def.type;
-    resultVariant = def.variant;
+    resultVariant = shared ? droids[0].variant : def.variant;
     resultRarity = def.rarity;
-    resultOutput = def.output;
+    resultOutput = Math.round(def.output * variantMult(resultVariant) * 10) / 10;
+    if (!(s.unlockedRecipes ?? []).includes(recipeResult)) {
+      s.unlockedRecipes = [...(s.unlockedRecipes ?? []), recipeResult];
+    }
   }
   // 2. Same name + same variant → next variant of that droid
   else if (new Set(names).size === 1 && new Set(droids.map((d) => d.variant)).size === 1) {
@@ -476,6 +494,27 @@ export function buyUpgrade(prev: GameState, kind: "tap" | "money" | "shop" | "sl
   return s;
 }
 
+export function buyMultiTap(prev: GameState): GameState {
+  const s = structuredClone(prev);
+  if (s.multiTap) return prev;
+  if (s.shards < 100) return prev;
+  s.shards -= 100;
+  s.multiTap = true;
+  return s;
+}
+
+export function buyAutoTap(prev: GameState): GameState {
+  const s = structuredClone(prev);
+  const now = Date.now();
+  if ((s.autoTapUntil ?? 0) > now) return prev;
+  if ((s.autoTapReady ?? 0) > now) return prev;
+  if (s.shards < 60) return prev;
+  s.shards -= 60;
+  s.autoTapUntil = now + 5 * 60 * 1000;
+  s.autoTapReady = now + 60 * 60 * 1000;
+  return s;
+}
+
 export function buyRebirthAlerts(prev: GameState): GameState {
   const s = structuredClone(prev);
   if (s.rebirthAlerts) return prev;
@@ -539,59 +578,62 @@ export function assignJob(prev: GameState, droidId: string): GameState {
 }
 
 function rollRebirthNeed(s: GameState) {
-  const patterns = [
-    ["common", "common", "common"],
-    ["common", "common", "uncommon"],
-    ["common", "uncommon", "uncommon"],
-    ["uncommon", "uncommon", "uncommon"],
-    ["uncommon", "uncommon", "rare"],
-    ["uncommon", "rare", "rare"],
-    ["rare", "rare", "rare"],
-    ["rare", "rare", "epic"],
-    ["rare", "epic", "epic"],
-    ["epic", "epic", "epic"],
-    ["epic", "epic", "legendary"],
-    ["epic", "legendary", "legendary"],
-    ["legendary", "legendary", "legendary"],
-  ];
-  const band = Math.min(Math.floor(s.rebirth / 3), patterns.length - 1);
-  const step = patterns[band];
-  const inBand = s.rebirth % 3;
-  const phase = band % 3;
+  const order = ["common", "uncommon", "rare", "epic", "legendary"];
+  const steps: { slots: { rarity: string; variant: number }[] }[] = [];
+  for (let i = 0; i < order.length; i++) {
+    const cur = order[i]!;
+    const next = order[i + 1];
+    for (let v = 1; v <= 3; v++) {
+      steps.push({ slots: [
+        { rarity: cur, variant: v },
+        { rarity: cur, variant: v },
+        { rarity: cur, variant: v },
+      ]});
+    }
+    if (next) {
+      steps.push({ slots: [
+        { rarity: cur, variant: 4 },
+        { rarity: cur, variant: 4 },
+        { rarity: next, variant: 1 },
+      ]});
+      steps.push({ slots: [
+        { rarity: cur, variant: 5 },
+        { rarity: next, variant: 1 },
+        { rarity: next, variant: 1 },
+      ]});
+    }
+  }
+  const climbStart = steps.length;
   const need: { name: string; variant: number }[] = [];
-  const legendaryStart = (patterns.length - 1) * 3;
-  if (s.rebirth >= legendaryStart) {
-    const stepUp = s.rebirth - legendaryStart;
-    if (stepUp < 7) {
-      const variant = stepUp + 1;
-      for (let i = 0; i < 3; i++) {
-        const pool = ALL_DROIDS.filter((d) => d.rarity === "legendary" && !need.some((n) => n.name === d.name));
-        if (!pool.length) break;
-        const def = pool[Math.floor(rand(s) * pool.length)]!;
-        need.push({ name: def.name, variant });
-      }
-    } else {
-      for (let i = 0; i < 3; i++) {
-        const pool = ALL_DROIDS.filter((d) => !need.some((n) => n.name === d.name));
-        if (!pool.length) break;
-        const def = pool[Math.floor(rand(s) * pool.length)]!;
-        need.push({ name: def.name, variant: 7 });
-      }
+  if (s.rebirth >= 26) {
+    for (let i = 0; i < 3; i++) {
+      const pool = ALL_DROIDS.filter((d) => !need.some((n) => n.name === d.name));
+      if (!pool.length) break;
+      const def = pool[Math.floor(rand(s) * pool.length)]!;
+      need.push({ name: def.name, variant: 7 });
     }
     s.rebirthNeed = need;
     s.notifiedRebirth = false;
     return;
   }
-  for (let i = 0; i < step.length; i++) {
-    const rar = step[i]!;
-    const pool = ALL_DROIDS.filter((d) => d.rarity === rar && !need.some((n) => n.name === d.name));
+  if (s.rebirth >= climbStart) {
+    const variant = Math.min(7, 4 + (s.rebirth - climbStart));
+    for (let i = 0; i < 3; i++) {
+      const pool = ALL_DROIDS.filter((d) => d.rarity === "legendary" && !need.some((n) => n.name === d.name));
+      if (!pool.length) break;
+      const def = pool[Math.floor(rand(s) * pool.length)]!;
+      need.push({ name: def.name, variant });
+    }
+    s.rebirthNeed = need;
+    s.notifiedRebirth = false;
+    return;
+  }
+  const step = steps[s.rebirth]!;
+  for (const slot of step.slots) {
+    const pool = ALL_DROIDS.filter((d) => d.rarity === slot.rarity && !need.some((n) => n.name === d.name));
     if (!pool.length) continue;
     const def = pool[Math.floor(rand(s) * pool.length)]!;
-    let variant = 1;
-    if (phase === 0) variant = 1 + inBand;
-    else if (phase === 1) variant = i < 2 ? 4 : 1;
-    else variant = i === 0 ? 5 : 1;
-    need.push({ name: def.name, variant: Math.min(7, variant) });
+    need.push({ name: def.name, variant: slot.variant });
   }
   s.rebirthNeed = need;
   s.notifiedRebirth = false;
@@ -604,7 +646,7 @@ export function reforgeRequirements(s: GameState) {
   }
   const need = s.rebirthNeed;
   const have = need.filter((n) => s.droids.some((d) => d.name === n.name && d.variant >= n.variant));
-  const creditNeed = Math.floor(400 * Math.pow(4.2, s.rebirth));
+  const creditNeed = Math.floor(400 * Math.pow(3.4, s.rebirth));
   const met = have.length === need.length && need.length > 0 && s.credits >= creditNeed;
   const text = need.map((n) => `${n.name} ${VARIANT_LABELS[n.variant] ?? "Default"}+`).join(", ");
   return { need, have, met, creditNeed, text: `Need: ${text} and ${creditNeed} credits` };
@@ -615,6 +657,7 @@ export function reforge(prev: GameState): GameState {
   if (!req.met) return prev;
   const s = createGame(prev.seed, prev.company);
   s.rebirth = prev.rebirth + 1;
+  s.rng = (((prev.rng || prev.seed) ^ (s.rebirth * 9973) ^ (Date.now() & 0xffffffff)) >>> 0) || 1;
   rollRebirthNeed(s);
   s.maxDroids = (prev.maxDroids ?? 10) + 2;
   s.shards = prev.shards + 3;
@@ -639,11 +682,18 @@ export function superRebirth(prev: GameState): GameState {
   const archiveMult = 1 + prev.archive * 0.45;
   const base = 25 + prev.rebirth * 3;
   s.shards = prev.shards + Math.floor(base * rebirthMult * archiveMult);
-  s.upgrades = prev.upgrades;
+  s.upgrades = { tap: 0, money: 0, shop: 0, slots: 1, fusionSlots: 1 };
   s.seen = prev.seen ?? {};
+  s.tapLevel = 0;
+  s.critLevel = 0;
+  s.critMultLevel = 0;
+  s.unlockedRecipes = [];
+  s.multiTap = false;
+  s.autoTapUntil = 0;
+  s.autoTapReady = 0;
   s.seenIntro = true;
   s.tutorialDone = prev.tutorialDone !== false;
-  s.rebirthAlerts = prev.rebirthAlerts ?? false;
+  s.rebirthAlerts = false;
   s.chips = prev.chips ?? 0;
   return s;
 }
@@ -710,7 +760,26 @@ export function step(prev: GameState, dt: number): GameState {
     }
   }
   s.minigames = s.minigames.filter((m) => m.left > 0);
-  // goals
+  // auto tap fires about 2.5 taps a second while the 5 minute window is open
+  if ((s.autoTapUntil ?? 0) > Date.now()) {
+    s.autoAcc = (s.autoAcc ?? 0) + dt;
+    while (s.autoAcc >= 0.4) {
+      s.autoAcc -= 0.4;
+      const tapped = tapAction(s);
+      s.credits = tapped.credits;
+      s.shards = tapped.shards;
+      s.chips = tapped.chips;
+      s.builds = tapped.builds;
+      s.fusionBuilds = tapped.fusionBuilds;
+      s.combo = tapped.combo;
+      s.comboTimer = tapped.comboTimer;
+      s.eventTaps = tapped.eventTaps;
+      s.rng = tapped.rng;
+      s.feedback = tapped.feedback;
+    }
+  } else {
+    s.autoAcc = 0;
+  }
   if (s.goals[0]) s.goals[0].met = s.droids.length >= 3;
   if (s.goals[1]) s.goals[1].met = s.credits >= 500;
   // event

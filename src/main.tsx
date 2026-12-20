@@ -6,8 +6,15 @@ import "./styles.css";
 
 function App() {
   useEffect(() => {
-    bootGame();
-    return startLoop();
+    let stop = () => {};
+    let live = true;
+    bootGame().then(() => {
+      if (live) stop = startLoop();
+    });
+    return () => {
+      live = false;
+      stop();
+    };
   }, []);
   return <GameApp />;
 }

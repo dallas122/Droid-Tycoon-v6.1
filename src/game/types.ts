@@ -57,6 +57,10 @@ export type GameState = {
   tapLevel: number;
   critLevel?: number;
   critMultLevel?: number;
+  multiTap?: boolean;
+  autoTapUntil?: number;
+  autoTapReady?: number;
+  autoAcc?: number;
   seen: Record<string, number[]>; // type+name -> variants seen
   daily: { day: string; done: boolean; streak: number; cycle: number };
   jobs: { id: string; title: string; left: number; pay: number; assigned: string[]; shardChance?: number; failChance?: number }[];
